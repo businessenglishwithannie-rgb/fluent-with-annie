@@ -1,0 +1,228 @@
+@import "@fontsource/be-vietnam-pro/vietnamese-400.css";
+@import "@fontsource/be-vietnam-pro/latin-400.css";
+@import "@fontsource/be-vietnam-pro/vietnamese-500.css";
+@import "@fontsource/be-vietnam-pro/latin-500.css";
+@import "@fontsource/be-vietnam-pro/vietnamese-600.css";
+@import "@fontsource/be-vietnam-pro/latin-600.css";
+@import "@fontsource/be-vietnam-pro/vietnamese-800.css";
+@import "@fontsource/be-vietnam-pro/latin-800.css";
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --color-wine: #9f1239;
+  --color-wine-deep: #6e0d27;
+  --color-wine-night: #3b0717;
+  --color-cream: #fff8f5;
+  --color-blush: #fce7f3;
+  --color-rose-line: #efd9d6;
+  --color-ink: #202020;
+  --color-ink-soft: #5e5254;
+
+  --radius-arch: 999px;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 5.5rem;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background: var(--color-cream);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-feature-settings: "kern", "liga";
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+  }
+  ::selection {
+    background: var(--color-wine);
+    color: var(--color-cream);
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-wine);
+    outline-offset: 3px;
+    border-radius: 6px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  .wrap {
+    width: 100%;
+    max-width: 76rem;
+    margin-inline: auto;
+    padding-inline: 1.25rem;
+  }
+  @media (min-width: 768px) {
+    .wrap {
+      padding-inline: 2rem;
+    }
+  }
+
+  .display {
+    font-weight: 800;
+    letter-spacing: -0.035em;
+    line-height: 1.02;
+  }
+  .h2 {
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    line-height: 1.08;
+    font-size: clamp(2rem, 4.2vw, 3.25rem);
+  }
+  .lead {
+    font-size: 1.0625rem;
+    line-height: 1.7;
+    color: var(--color-ink-soft);
+    max-width: 38rem;
+  }
+  @media (min-width: 768px) {
+    .lead {
+      font-size: 1.1875rem;
+    }
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 3.25rem;
+    padding: 0 1.5rem;
+    border-radius: 999px;
+    font-weight: 600;
+    font-size: 1rem;
+    line-height: 1.2;
+    transition: background-color 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .btn:active {
+    transform: translateY(1px);
+  }
+  .btn-primary {
+    background: var(--color-wine);
+    color: #fff;
+    box-shadow: 0 10px 24px -12px rgb(159 18 57 / 0.7);
+  }
+  .btn-primary:hover {
+    background: var(--color-wine-deep);
+  }
+  .btn-primary:disabled {
+    opacity: 0.6;
+    cursor: progress;
+  }
+  .btn-ghost {
+    color: var(--color-wine);
+    box-shadow: inset 0 0 0 1.5px var(--color-wine);
+  }
+  .btn-ghost:hover {
+    background: var(--color-blush);
+  }
+  .btn-light {
+    background: var(--color-cream);
+    color: var(--color-wine-deep);
+  }
+  .btn-light:hover {
+    background: #fff;
+  }
+
+  .field {
+    width: 100%;
+    min-height: 3.25rem;
+    border-radius: 0.875rem;
+    border: 1.5px solid var(--color-rose-line);
+    background: #fff;
+    padding: 0.75rem 1rem;
+    font-size: 1rem;
+    color: var(--color-ink);
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .field::placeholder {
+    color: #a39396;
+  }
+  .field:focus {
+    outline: none;
+    border-color: var(--color-wine);
+    box-shadow: 0 0 0 4px rgb(159 18 57 / 0.12);
+  }
+  .field[aria-invalid="true"] {
+    border-color: #c2410c;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    padding: 0.5rem 1rem;
+    border-radius: 999px;
+    border: 1.5px solid var(--color-rose-line);
+    background: #fff;
+    font-size: 0.9375rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+    user-select: none;
+  }
+  .chip:has(input:checked) {
+    background: var(--color-wine);
+    border-color: var(--color-wine);
+    color: #fff;
+  }
+  .chip:has(input:focus-visible) {
+    outline: 3px solid var(--color-wine);
+    outline-offset: 2px;
+  }
+
+  .arch {
+    border-radius: var(--radius-arch) var(--radius-arch) 1.5rem 1.5rem;
+  }
+
+  /* Hiệu ứng xuất hiện nhẹ khi cuộn tới */
+  .js .reveal {
+    opacity: 0;
+    transform: translateY(14px);
+    transition: opacity 0.7s ease, transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .js .reveal.is-in {
+    opacity: 1;
+    transform: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .js .reveal {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+/* Thanh trượt feedback */
+.snap-x-row {
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+.snap-x-row::-webkit-scrollbar {
+  display: none;
+}
+.snap-x-row > * {
+  scroll-snap-align: start;
+}
+
+details > summary {
+  list-style: none;
+}
+details > summary::-webkit-details-marker {
+  display: none;
+}

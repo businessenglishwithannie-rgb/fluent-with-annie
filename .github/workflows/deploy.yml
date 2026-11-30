@@ -1,0 +1,56 @@
+name: Đăng website lên GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build trang tĩnh
+        env:
+          NEXT_TELEMETRY_DISABLED: 1
+        run: |
+          # Có tên miền riêng (biến CUSTOM_DOMAIN trong Settings > Variables) thì web chạy ở gốc tên miền,
+          # nếu không thì chạy dưới đường dẫn /tên-kho của github.io
+          if [ -n "${{ vars.CUSTOM_DOMAIN }}" ]; then
+            export NEXT_PUBLIC_BASE_PATH=""
+            echo "${{ vars.CUSTOM_DOMAIN }}" > public/CNAME
+          else
+            export NEXT_PUBLIC_BASE_PATH="/${{ github.event.repository.name }}"
+          fi
+          npm run build
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: out
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
