@@ -9,8 +9,9 @@ export default function Footer() {
   const c = useContact();
   const year = new Date().getFullYear();
   return (
-    <footer className="bg-wine-night pb-28 pt-16 text-cream md:pb-16">
-      <div className="wrap grid gap-10 md:grid-cols-12">
+    <footer className="wrap pb-28 md:pb-8">
+      <div className="glass-night rounded-[2rem] px-6 pb-8 pt-12 text-cream md:rounded-[2.5rem] md:px-12">
+      <div className="grid gap-10 md:grid-cols-12">
         <div className="md:col-span-5">
           <Logo tone="light" />
           <p className="mt-5 max-w-sm leading-relaxed text-cream/70">
@@ -69,7 +70,8 @@ export default function Footer() {
           </ul>
         </div>
       </div>
-      <div className="wrap mt-12 border-t border-cream/10 pt-6 text-sm text-cream/50">© {year} Fluent with Annie.</div>
+      <div className="mt-12 border-t border-cream/10 pt-6 text-sm text-cream/50">© {year} Fluent with Annie.</div>
+      </div>
     </footer>
   );
 }

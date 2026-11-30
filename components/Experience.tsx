@@ -1,3 +1,4 @@
+import Portrait from "@/components/Portrait";
 import { experience } from "@/lib/content";
 
 export default function Experience() {
@@ -10,7 +11,10 @@ export default function Experience() {
           </h2>
           <p className="lead mt-5">Sau mỗi buổi, bạn nhận một bản recap ngắn để luyện lại trước buổi sau. Ví dụ một bản recap:</p>
 
-          <figure className="mt-8 rounded-[1.5rem] border border-rose-line bg-white p-6 shadow-[0_24px_50px_-30px_rgb(59_7_23/0.35)]">
+          <div className="mt-8 aspect-square overflow-hidden rounded-[1.75rem] border-[5px] border-white/70 bg-blush">
+            <Portrait name="annie-focus" alt="Coach Annie chuẩn bị nội dung cho học viên" placeholderLabel="Ảnh Annie" width={800} height={1000} className="object-[50%_18%]" />
+          </div>
+          <figure className="glass-strong relative mx-3 -mt-20 rounded-[1.5rem] p-6 md:mx-6">
             <figcaption className="flex items-center justify-between border-b border-rose-line pb-4">
               <span className="font-semibold">Recap buổi 8: Họp tiến độ</span>
               <span className="rounded-full bg-blush px-3 py-1 text-xs font-semibold text-wine-deep">Ví dụ</span>
@@ -41,11 +45,18 @@ export default function Experience() {
           </figure>
         </div>
 
-        <ul className="reveal grid content-start gap-x-8 sm:grid-cols-2 lg:col-span-7">
+        <ul className="reveal grid content-start gap-3 sm:grid-cols-2 lg:col-span-7">
           {experience.map((e) => (
-            <li key={e.title} className="border-t border-rose-line py-6">
-              <h3 className="text-lg font-bold tracking-[-0.01em]">{e.title}</h3>
-              <p className="mt-1.5 leading-relaxed text-ink-soft">{e.desc}</p>
+            <li key={e.title} className="glass flex gap-4 rounded-[1.25rem] p-5">
+              <span className="icon-dot mt-0.5 h-8 w-8 bg-blush text-wine" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 14 14">
+                  <path d="m3 7.2 2.6 2.6L11 4.4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </span>
+              <span>
+                <h3 className="text-[1.0625rem] font-bold tracking-[-0.01em]">{e.title}</h3>
+                <p className="mt-1 leading-relaxed text-ink-soft">{e.desc}</p>
+              </span>
             </li>
           ))}
         </ul>

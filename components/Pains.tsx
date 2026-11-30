@@ -30,8 +30,8 @@ export default function Pains() {
           </p>
         </div>
 
-        <div className="reveal lg:col-span-7">
-          <ul className="divide-y divide-rose-line border-y border-rose-line">
+        <div className="reveal glass rounded-[2rem] p-5 md:p-8 lg:col-span-7">
+          <ul className="divide-y divide-rose-line/80">
             {pains.map((p) => {
               const on = picked.includes(p);
               return (
@@ -40,7 +40,7 @@ export default function Pains() {
                     type="button"
                     aria-pressed={on}
                     onClick={() => toggle(p)}
-                    className={`group flex w-full items-start gap-4 py-4 text-left transition-colors md:py-5 ${on ? "text-wine-deep" : ""}`}
+                    className={`group flex w-full items-start gap-4 rounded-xl px-2 py-4 text-left transition-colors md:py-[1.125rem] ${on ? "text-wine-deep" : "hover:bg-white/50"}`}
                   >
                     <span
                       className={`mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-md border-2 transition-colors ${

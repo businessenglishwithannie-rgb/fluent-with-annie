@@ -9,7 +9,7 @@ export default function Pricing() {
           Học phí rõ ràng, tính theo giờ học
         </h2>
 
-        <div className="reveal mt-12 overflow-hidden rounded-[2rem] border border-rose-line bg-white">
+        <div className="reveal glass mt-12 overflow-hidden rounded-[2rem]">
           <div className="grid lg:grid-cols-12">
             <div className="p-7 md:p-10 lg:col-span-7">
               <p className="font-bold text-wine">Business English Coaching 1-1</p>
@@ -31,7 +31,7 @@ export default function Pricing() {
               </ul>
             </div>
 
-            <div className="flex flex-col justify-between gap-8 bg-wine-night p-7 text-cream md:p-10 lg:col-span-5">
+            <div className="glass-night m-2 flex flex-col justify-between gap-8 rounded-[1.6rem] p-7 text-cream md:p-10 lg:col-span-5">
               <div>
                 <p className="text-cream/70">Lộ trình tham khảo</p>
                 <p className="mt-2 text-2xl font-bold">

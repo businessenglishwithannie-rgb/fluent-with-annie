@@ -56,7 +56,7 @@ export default function FloatingContact() {
             rel="noopener"
             aria-label="Nhắn Messenger cho Annie"
             onClick={() => track("Contact", { method: "messenger" })}
-            className="grid h-14 w-14 place-items-center rounded-full bg-white shadow-[0_12px_28px_-10px_rgb(0_0_0/0.45)] transition-transform hover:scale-105"
+            className="glass-strong grid h-14 w-14 place-items-center rounded-full transition-transform hover:scale-105"
           >
             <svg width="30" height="30" viewBox="0 0 36 36" aria-hidden="true">
               <defs>
@@ -78,8 +78,8 @@ export default function FloatingContact() {
       </div>
 
       <div
-        className={`fixed inset-x-0 bottom-0 z-40 border-t border-rose-line bg-cream/95 p-3 backdrop-blur transition-transform duration-300 md:hidden ${
-          showBar ? "translate-y-0" : "translate-y-full"
+        className={`glass-strong fixed inset-x-3 bottom-3 z-40 rounded-full p-1.5 transition-transform duration-300 md:hidden ${
+          showBar ? "translate-y-0" : "translate-y-[150%]"
         }`}
         aria-hidden={!showBar}
       >

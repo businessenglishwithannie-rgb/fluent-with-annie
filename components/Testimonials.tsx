@@ -31,7 +31,7 @@ export default function Testimonials() {
   };
 
   return (
-    <section className="bg-blush/60 py-20 md:py-28" aria-labelledby="fb-title">
+    <section className="py-16 md:py-24" aria-labelledby="fb-title">
       <div className="wrap">
         <div className="flex items-end justify-between gap-6">
           <h2 id="fb-title" className="h2">
@@ -49,7 +49,7 @@ export default function Testimonials() {
 
         <div ref={row} className="snap-x-row -mx-5 mt-10 flex gap-5 overflow-x-auto px-5 pb-4" tabIndex={0} aria-label="Danh sách feedback học viên">
           {items.map((t, i) => (
-            <figure key={i} className="flex w-[85%] shrink-0 flex-col rounded-[1.5rem] bg-white p-6 sm:w-[24rem]">
+            <figure key={i} className="glass flex w-[85%] shrink-0 flex-col rounded-[1.5rem] p-6 sm:w-[24rem]">
               {t.type === "image" && t.image && (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={t.image.startsWith("http") ? t.image : asset(t.image)} alt={`Feedback của ${t.name || "học viên"}`} loading="lazy" className="mb-5 w-full rounded-xl" />

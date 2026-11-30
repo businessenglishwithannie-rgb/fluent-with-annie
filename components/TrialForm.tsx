@@ -9,6 +9,8 @@ import { useContact } from "@/lib/useContact";
 import { PAINS_EVENT } from "@/components/Pains";
 import { asset } from "@/lib/site";
 
+type Props = { contactImage?: string | null; avatar?: string | null };
+
 const steps = [
   "Bạn gửi đăng ký trong 1 phút",
   "Annie liên hệ để xác nhận lịch phù hợp",
@@ -20,7 +22,7 @@ type Errors = Partial<Record<"name" | "phone" | "email" | "consent", string>>;
 
 const emailOk = (v: string) => !v || /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
 
-export default function TrialForm() {
+export default function TrialForm({ contactImage, avatar }: Props) {
   const contact = useContact();
   const startedAt = useRef(Date.now());
   const started = useRef(false);
@@ -133,9 +135,9 @@ export default function TrialForm() {
     ) : null;
 
   return (
-    <section id="dang-ky" className="bg-wine py-20 text-cream md:py-28" aria-labelledby="form-title">
-      <div className="wrap grid gap-12 lg:grid-cols-12 lg:gap-16">
-        <div className="lg:col-span-5">
+    <section id="dang-ky" className="wrap py-6 md:py-10" aria-labelledby="form-title">
+      <div className="glass-wine grid gap-12 rounded-[2rem] p-5 text-cream md:rounded-[2.5rem] md:p-12 lg:grid-cols-12 lg:gap-14">
+        <div className="flex flex-col lg:col-span-5">
           <h2 id="form-title" className="h2">
             Bắt đầu hành trình tiếng Anh của bạn cùng Annie.
           </h2>
@@ -167,10 +169,28 @@ export default function TrialForm() {
               .
             </p>
           )}
+          {contactImage && (
+            <div className="relative mt-10 hidden items-end gap-4 lg:mt-auto lg:flex">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={contactImage} alt="Coach Annie" width={798} height={900} loading="lazy" decoding="async" className="-mb-12 w-56 xl:w-64" />
+              <p className="mb-10 whitespace-nowrap rounded-2xl bg-cream px-4 py-3 text-sm font-semibold leading-snug text-wine-deep shadow-[0_12px_30px_-12px_rgb(0_0_0/0.4)]">
+                Annie sẽ gọi để
+                <br />
+                chốt lịch với bạn
+              </p>
+            </div>
+          )}
+          {avatar && (
+            <div className="mt-8 flex items-center gap-3 lg:hidden">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={avatar} alt="" width={56} height={56} loading="lazy" className="h-14 w-14 rounded-full border-2 border-white/70 object-cover" />
+              <p className="text-sm leading-snug text-cream/85">Annie sẽ gọi để chốt lịch kiểm tra đầu vào và học thử với bạn.</p>
+            </div>
+          )}
         </div>
 
         <div className="lg:col-span-7">
-          <div className="rounded-[2rem] bg-cream p-6 text-ink shadow-[0_40px_80px_-40px_rgb(0_0_0/0.5)] md:p-10">
+          <div className="glass-strong rounded-[1.75rem] bg-cream/95 p-5 text-ink md:p-9">
             {status === "done" ? (
               <div role="status" className="py-10 text-center md:py-16">
                 <div className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-blush">

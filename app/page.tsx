@@ -13,6 +13,7 @@ import Programs from "@/components/Programs";
 import Roadmap from "@/components/Roadmap";
 import Testimonials from "@/components/Testimonials";
 import TrialForm from "@/components/TrialForm";
+import { findImage } from "@/components/Portrait";
 import { faqs } from "@/lib/content";
 import { PRICE_PER_HOUR, SESSIONS, site } from "@/lib/site";
 
@@ -57,6 +58,7 @@ export default function Home() {
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-full focus:bg-wine focus:px-5 focus:py-3 focus:text-white">
         Bỏ qua menu
       </a>
+      <div className="scene" aria-hidden="true" />
       <Nav />
       <main id="main">
         <Hero />
@@ -68,7 +70,7 @@ export default function Home() {
         <Experience />
         <Testimonials />
         <Pricing />
-        <TrialForm />
+        <TrialForm contactImage={findImage("annie-contact")} avatar={findImage("annie-avatar")} />
         <Faq />
       </main>
       <Footer />

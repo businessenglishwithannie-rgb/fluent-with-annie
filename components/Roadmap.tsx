@@ -9,8 +9,8 @@ const tone = [
 
 export default function Roadmap() {
   return (
-    <section id="lo-trinh" data-view-content="lo-trinh" className="bg-white py-20 md:py-28" aria-labelledby="roadmap-title">
-      <div className="wrap">
+    <section id="lo-trinh" data-view-content="lo-trinh" className="wrap py-6 md:py-10" aria-labelledby="roadmap-title">
+      <div className="glass rounded-[2rem] p-6 md:rounded-[2.5rem] md:p-12">
         <div className="reveal grid gap-6 md:grid-cols-12 md:items-end">
           <h2 id="roadmap-title" className="h2 md:col-span-7">
             Lộ trình 24 buổi tham khảo
@@ -46,7 +46,7 @@ export default function Roadmap() {
           })}
         </ol>
 
-        <p className="reveal mt-12 rounded-2xl bg-cream px-5 py-4 text-[0.9375rem] leading-relaxed text-ink-soft">
+        <p className="reveal glass-chip mt-12 rounded-2xl px-5 py-4 text-[0.9375rem] leading-relaxed text-ink-soft">
           Ghi chú: Lộ trình được điều chỉnh theo mục tiêu và trình độ của từng học viên. Người mới bắt đầu có thể dành nhiều buổi hơn ở
           giai đoạn 1; người đã khá có thể vào thẳng phần họp, thuyết trình và đàm phán.
         </p>

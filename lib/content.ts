@@ -19,24 +19,28 @@ export const pains = [
 
 export const programs = [
   {
+    icon: "chat",
     title: "Business Communication",
     desc: "Giao tiếp với đồng nghiệp, khách hàng và đối tác.",
     situation: "Khách hỏi ngày giao, bạn chưa chắc với kho",
     phrase: "I'll check capacity with production today and confirm the delivery date by 4 p.m.",
   },
   {
+    icon: "present",
     title: "Meetings & Presentations",
     desc: "Tham gia cuộc họp, báo cáo, thuyết trình và trình bày quan điểm.",
     situation: "Bạn chủ trì cuộc họp 9 giờ sáng",
     phrase: "By the end of this meeting, we need to decide whether we can launch on Friday.",
   },
   {
+    icon: "mail",
     title: "Business Writing",
     desc: "Viết email, báo cáo và trao đổi công việc chuyên nghiệp.",
     situation: "Email báo khách một hạng mục bị trễ",
     phrase: "Installation will be two days late. Training can still start on Monday as planned.",
   },
   {
+    icon: "growth",
     title: "English for Career Growth",
     desc: "Phỏng vấn, ứng tuyển doanh nghiệp quốc tế và chuẩn bị thăng tiến.",
     situation: "Nhà tuyển dụng hỏi mức lương kỳ vọng",

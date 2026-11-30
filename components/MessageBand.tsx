@@ -1,8 +1,8 @@
 /** Thông điệp chính "24 giờ" với thước 24 vạch: mỗi vạch một buổi, vạch cao đánh dấu hết một giai đoạn. */
 export default function MessageBand() {
   return (
-    <section className="bg-wine text-cream" aria-labelledby="msg-24">
-      <div className="wrap py-14 md:py-20">
+    <section className="wrap" aria-labelledby="msg-24">
+      <div className="glass-wine rounded-[2rem] px-6 py-12 text-cream md:rounded-[2.5rem] md:px-14 md:py-16">
         <div className="flex items-end justify-between" aria-hidden="true">
           {Array.from({ length: 24 }, (_, i) => (
             <span

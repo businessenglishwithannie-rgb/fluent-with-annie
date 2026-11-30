@@ -31,20 +31,21 @@ export default function Nav() {
   }, [open]);
 
   return (
-    <header
-      className={`fixed inset-x-0 top-0 z-50 transition-[background-color,box-shadow] duration-300 ${
-        scrolled || open ? "bg-cream/95 shadow-[0_1px_0_#efd9d6] backdrop-blur" : "bg-transparent"
-      }`}
-    >
-      <nav className="wrap flex h-[4.5rem] items-center justify-between gap-6" aria-label="Điều hướng chính">
+    <header className="fixed inset-x-0 top-0 z-50 px-3 pt-3 md:px-5 md:pt-4">
+      <nav
+        className={`mx-auto flex h-16 max-w-6xl items-center justify-between gap-6 rounded-full pl-4 pr-2 transition-shadow duration-300 md:pl-6 ${
+          scrolled || open ? "glass-strong" : "glass"
+        }`}
+        aria-label="Điều hướng chính"
+      >
         <a href="#top" aria-label="Fluent with Annie, về đầu trang" onClick={() => setOpen(false)}>
           <Logo />
         </a>
 
-        <ul className="hidden items-center gap-7 lg:flex">
+        <ul className="hidden items-center gap-1 lg:flex">
           {links.map((l) => (
             <li key={l.href}>
-              <a href={l.href} className="text-[0.9375rem] font-medium text-ink/80 transition-colors hover:text-wine">
+              <a href={l.href} className="rounded-full px-3.5 py-2 text-[0.9375rem] font-medium text-ink/80 transition-colors hover:bg-white/70 hover:text-wine">
                 {l.label}
               </a>
             </li>
@@ -52,12 +53,12 @@ export default function Nav() {
         </ul>
 
         <div className="flex items-center gap-2">
-          <a href="#dang-ky" className="btn btn-primary hidden min-h-11 px-5 text-[0.9375rem] sm:inline-flex">
+          <a href="#dang-ky" className="btn btn-primary hidden min-h-12 px-5 text-[0.9375rem] sm:inline-flex">
             Đăng ký học thử
           </a>
           <button
             type="button"
-            className="grid h-11 w-11 place-items-center rounded-full text-ink lg:hidden"
+            className="grid h-12 w-12 place-items-center rounded-full text-ink hover:bg-white/70 lg:hidden"
             aria-expanded={open}
             aria-controls="mobile-menu"
             aria-label={open ? "Đóng menu" : "Mở menu"}
@@ -77,22 +78,22 @@ export default function Nav() {
       <div
         id="mobile-menu"
         hidden={!open}
-        className="h-[calc(100dvh-4.5rem)] overflow-y-auto border-t border-rose-line bg-cream lg:hidden"
+        className="glass-strong mx-auto mt-2 max-h-[calc(100dvh-6rem)] max-w-6xl overflow-y-auto rounded-[1.75rem] lg:hidden"
       >
-        <ul className="wrap flex flex-col py-4">
+        <ul className="flex flex-col px-5 py-2">
           {links.map((l) => (
             <li key={l.href}>
               <a
                 href={l.href}
                 onClick={() => setOpen(false)}
-                className="block border-b border-rose-line py-4 text-[1.375rem] font-semibold tracking-[-0.01em]"
+                className="block border-b border-rose-line/70 py-4 text-[1.25rem] font-semibold tracking-[-0.01em]"
               >
                 {l.label}
               </a>
             </li>
           ))}
         </ul>
-        <div className="wrap pb-8">
+        <div className="px-5 pb-5 pt-2">
           <a href="#dang-ky" onClick={() => setOpen(false)} className="btn btn-primary w-full">
             Đăng ký học thử miễn phí
           </a>

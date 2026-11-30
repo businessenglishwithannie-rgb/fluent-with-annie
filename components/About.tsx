@@ -9,10 +9,10 @@ const focus = [
 
 export default function About() {
   return (
-    <section id="ve-annie" className="bg-blush/60 py-20 md:py-28" aria-labelledby="about-title">
-      <div className="wrap grid items-center gap-12 lg:grid-cols-12 lg:gap-16">
+    <section id="ve-annie" className="wrap py-6 md:py-10" aria-labelledby="about-title">
+      <div className="glass grid items-center gap-12 rounded-[2rem] p-5 md:rounded-[2.5rem] md:p-10 lg:grid-cols-12 lg:gap-14 lg:p-12">
         <div className="reveal relative mx-auto w-full max-w-md lg:col-span-5 lg:max-w-none">
-          <div className="aspect-[4/5] overflow-hidden rounded-[2rem] bg-blush">
+          <div className="aspect-[4/5] overflow-hidden rounded-[1.75rem] border-[5px] border-white/70 bg-blush">
             <Portrait
               name="annie-teaching"
               alt="Coach Annie trong một buổi coaching tiếng Anh 1-1"
@@ -41,7 +41,7 @@ export default function About() {
 
           <ul className="mt-8 grid gap-3 sm:grid-cols-2">
             {focus.map((f) => (
-              <li key={f} className="flex gap-3 rounded-2xl bg-cream px-4 py-3.5 font-medium leading-snug">
+              <li key={f} className="glass-chip flex gap-3 rounded-2xl px-4 py-3.5 font-medium leading-snug">
                 <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-wine" aria-hidden="true" />
                 {f}
               </li>
