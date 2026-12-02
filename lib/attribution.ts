@@ -2,6 +2,16 @@
 
 const KEY_FIRST = "fwa_first_touch";
 const KEY_LAST = "fwa_last_touch";
+const KEY_REF = "fwa_ref";
+
+function readRef(): string {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY_REF) || "null") as { ref: string; at: number } | null;
+    return v && Date.now() - v.at < 60 * 864e5 ? v.ref : "";
+  } catch {
+    return "";
+  }
+}
 const PARAMS = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "fbclid", "gclid", "ttclid"] as const;
 
 export type Touch = Partial<Record<(typeof PARAMS)[number], string>> & {
@@ -41,6 +51,15 @@ export function captureAttribution() {
     if (v) {
       touch[p] = v.slice(0, 200);
       hasCampaign = true;
+    }
+  }
+  // Link giới thiệu của học viên: ?ref=hv0003 (giữ 60 ngày)
+  const ref = (url.searchParams.get("ref") || "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 20);
+  if (ref) {
+    try {
+      localStorage.setItem(KEY_REF, JSON.stringify({ ref, at: Date.now() }));
+    } catch {
+      /* bỏ qua */
     }
   }
   if (!read(KEY_FIRST)) write(KEY_FIRST, touch);
@@ -95,5 +114,6 @@ export function getAttribution() {
     landing_page: last?.landing_page || "",
     fbp: getCookie("_fbp"),
     fbc: getCookie("_fbc"),
+    ref: readRef(),
   };
 }

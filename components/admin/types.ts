@@ -30,6 +30,8 @@ export type Lead = {
   submissions: string;
   updatedAt: string;
   history: string;
+  ref?: string;
+  referrerName?: string;
 };
 
 export type Settings = {

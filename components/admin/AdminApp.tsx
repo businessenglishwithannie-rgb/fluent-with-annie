@@ -352,6 +352,7 @@ function Console({ token, demo, onLogout }: { token: string | null; demo: boolea
           mutate={mutate}
           onClose={() => setOpenStudent(null)}
           onOpenSession={setOpenSession}
+          leads={leads}
         />
       )}
       {openCalendarEvent && <CalendarEventDialog key={openCalendarEvent.sessionId || "new-calendar"} session={openCalendarEvent} crm={crm} api={api} demo={demo} mutate={mutate} onClose={() => setOpenCalendarEvent(null)} />}
@@ -1259,6 +1260,7 @@ function LeadDrawer({
               {(
                 [
                   ["Nguồn", lead.source],
+                  ...(lead.referrerName ? ([["Học viên giới thiệu", lead.referrerName]] as [string, string][]) : []),
                   ["Nguồn lần đầu", lead.firstSource],
                   ["utm_campaign", lead.utm_campaign],
                   ["utm_content", lead.utm_content],

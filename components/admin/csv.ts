@@ -40,7 +40,7 @@ export function downloadCsv(leads: Lead[]) {
         if (k === "createdAt" || k === "trialAt") return cell(l[k] ? l[k].replace("T", " ").slice(0, 16) : "");
         // Có khoảng trắng để Excel giữ số 0 đầu: 0912 345 678
         if (k === "phone") return cell(l.phone ? l.phone.replace(/^(\d{4})(\d{3})(\d+)$/, "$1 $2 $3") : "");
-        return cell(l[k]);
+        return cell(l[k] ?? "");
       }).join(","),
     );
   }

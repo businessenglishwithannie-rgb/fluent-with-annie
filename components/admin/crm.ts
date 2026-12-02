@@ -22,6 +22,7 @@ export type Student = {
   legacyKey: string;
   createdAt: string;
   updatedAt: string;
+  renewalSentAt?: string;
 };
 
 export type Session = {

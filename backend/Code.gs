@@ -65,6 +65,8 @@ const COLUMNS = [
   ['submissions', 'Số lần đăng ký'],
   ['updatedAt', 'Cập nhật lúc'],
   ['history', 'Lịch sử'],
+  ['ref', 'Mã giới thiệu'],
+  ['referrerName', 'Học viên giới thiệu'],
 ];
 
 // Các trường Annie được sửa từ trang /admin
@@ -137,6 +139,8 @@ function doPost(e) {
         return json_(adminSyncCalendar_());
       case 'adminCalendarSync':
         return json_(Object.assign({ ok: true }, calendarSync_(), { crm: adminCrm_() }));
+      case 'adminSendProgress':
+        return json_(adminSendProgress_(body));
       case 'adminDigest':
         return json_(adminDigest_(body));
       case 'adminImportLegacy':
@@ -207,7 +211,17 @@ function submitLead_(body) {
     landingPage: clean_(meta.landing_page, 300),
     fbp: clean_(meta.fbp, 120),
     fbc: clean_(meta.fbc, 300),
+    ref: String(meta.ref || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20),
   };
+  if (attribution.ref) {
+    const referrer = studentByRef_(attribution.ref);
+    if (referrer) {
+      attribution.referrerName = referrer.name;
+      attribution.source = 'Học viên giới thiệu: ' + referrer.name;
+    } else {
+      attribution.ref = '';
+    }
+  }
 
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -227,6 +241,10 @@ function submitLead_(body) {
       ['email', 'job', 'level', 'goal'].forEach(function (k) {
         if (lead[k] && !existing[k]) changes[k] = lead[k];
       });
+      if (attribution.ref && !existing.ref) {
+        changes.ref = attribution.ref;
+        changes.referrerName = attribution.referrerName;
+      }
       if (lead.challenge && String(existing.challenge || '').indexOf(lead.challenge) === -1) {
         changes.challenge = appendLine_(existing.challenge, lead.challenge);
       }
@@ -954,6 +972,7 @@ const TABLES = {
       ['legacyKey', 'Nhập từ'],
       ['createdAt', 'Tạo lúc'],
       ['updatedAt', 'Cập nhật lúc'],
+      ['renewalSentAt', 'Đã gửi mời gia hạn'],
     ],
   },
   sessions: {
@@ -2019,7 +2038,22 @@ function sendDailyDigest() {
     return Number(st.totalSessions) - used <= 3;
   });
 
+  const renewed = sendRenewalOffers_(tableRead_('students').rows, sessions);
+  const follow = trialFollowUps_(leads);
+  const followHtml = follow.length
+    ? '<h3 style="margin:24px 0 6px;font-size:16px">Khách học thử chưa chốt, nên nhắn lại</h3><table style="border-collapse:collapse;width:100%">' +
+      follow.map(function (f) {
+        const l = f.lead;
+        const first = String(l.name || '').trim().split(/\s+/).pop();
+        const msg = 'Chào ' + first + ', Annie đây. Sau buổi học thử, bạn thấy cách học 1-1 có hợp với lịch và mục tiêu của bạn không? Nếu bạn muốn, Annie gửi bạn lộ trình cụ thể cho ' + (l.goal ? 'mục tiêu "' + l.goal + '"' : 'mục tiêu của bạn') + ' nhé.';
+        return '<tr><td style="padding:8px 0;border-bottom:1px solid #f3d9e0"><b>' + esc_(l.name) + '</b> · học thử ' + f.days + ' ngày trước' +
+          (l.phone ? ' · <a href="https://zalo.me/' + esc_(l.phone) + '" style="color:#9F1239">Nhắn Zalo ' + esc_(l.phone) + '</a>' : '') +
+          '<br><span style="color:#5e5254;font-size:13px">Gợi ý tin nhắn: ' + esc_(msg) + '</span></td></tr>';
+      }).join('') + '</table>'
+    : '';
+
   const todo = [];
+  if (renewed.length) todo.push('Đã tự gửi email tổng kết và mời gia hạn cho: ' + renewed.join(', '));
   if (overdue.length) todo.push(overdue.length + ' buổi đã qua chưa điểm danh');
   if (newLeads.length) todo.push(newLeads.length + ' khách đăng ký mới chưa liên hệ');
   if (ending.length) todo.push('Sắp hết khóa, nên tư vấn gia hạn: ' + ending.map(function (id) { return students[id].name; }).join(', '));
@@ -2032,6 +2066,7 @@ function sendDailyDigest() {
     '<p style="margin:0;color:#5e5254">' + (total ? 'Hôm nay Annie có ' + todayS.length + ' buổi dạy' + (todayT.length ? ' và ' + todayT.length + ' buổi học thử' : '') + '.' : 'Hôm nay Annie không có buổi dạy nào.') + '</p>' +
     block('Hôm nay', sessRows(todayS) + trialRows(todayT), 'Không có buổi học.') +
     block('Ngày mai, ' + dowOf(new Date(now.getTime() + 864e5)), sessRows(tomorrowS) + trialRows(tomorrowT), 'Không có buổi học.') +
+    followHtml +
     (todo.length ? '<h3 style="margin:24px 0 6px;font-size:16px">Việc cần làm</h3><ul style="margin:0;padding-left:20px">' + todo.map(function (x) { return '<li>' + esc_(x) + '</li>'; }).join('') + '</ul>' : '') +
     (adminUrl ? '<p style="margin-top:24px"><a href="' + esc_(adminUrl) + '" style="background:#9F1239;color:#fff;padding:10px 18px;border-radius:999px;text-decoration:none;font-weight:bold">Mở trang quản trị</a></p>' : '') +
     '</div>';
@@ -2043,6 +2078,125 @@ function sendDailyDigest() {
     htmlBody: html,
     name: CONFIG.BRAND,
   });
+}
+
+/* ============================== GIỚI THIỆU, CHĂM SÓC, GIA HẠN ============================== */
+
+/** Mã giới thiệu cố định của học viên: HV-0003 → "hv0003" (link: website/?ref=hv0003) */
+function refCodeOf_(studentId) {
+  return String(studentId || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function studentByRef_(ref) {
+  if (!ref) return null;
+  try {
+    return tableRead_('students').rows.filter(function (st) { return refCodeOf_(st.studentId) === ref; })[0] || null;
+  } catch (err) {
+    return null;
+  }
+}
+
+/** Số liệu học tập của 1 học viên (dùng cho email tổng kết và gia hạn) */
+function progressOf_(st, sessions) {
+  const mine = sessions
+    .filter(function (r) { return r.studentId === st.studentId && r.start instanceof Date && r.status !== 'CANCELLED'; })
+    .sort(function (a, b) { return a.start - b.start; });
+  const present = mine.filter(function (r) { return r.status === 'PRESENT'; });
+  const absent = mine.filter(function (r) { return r.status === 'ABSENT'; }).length;
+  const excused = mine.filter(function (r) { return r.status === 'EXCUSED'; }).length;
+  const used = present.length + absent;
+  const total = Number(st.totalSessions) || 0;
+  const marked = present.length + absent + excused;
+  const topics = [];
+  present.forEach(function (r) { if (r.topic && topics.indexOf(r.topic) < 0) topics.push(String(r.topic)); });
+  return {
+    used: used,
+    total: total,
+    remaining: total ? Math.max(0, total - used) : 0,
+    present: present.length,
+    attendance: marked ? Math.round((present.length / marked) * 100) : null,
+    topics: topics,
+    next: mine.filter(function (r) { return r.status === 'SCHEDULED' && r.start.getTime() > Date.now(); })[0] || null,
+  };
+}
+
+function progressHtml_(st, pg, renewal) {
+  const li = function (k, v) { return '<li style="margin:4px 0"><b>' + k + ':</b> ' + v + '</li>'; };
+  const zalo = prop_('ZALO_PHONE');
+  const contact = zalo ? ' qua Zalo <a href="https://zalo.me/' + esc_(zalo) + '" style="color:#9F1239">' + esc_(zalo) + '</a>' : '';
+  let body =
+    '<p>Annie gửi bạn bản tổng kết quá trình học' + (st.course ? ' khóa <b>' + esc_(st.course) + '</b>' : '') + ':</p>' +
+    '<ul style="padding-left:20px;margin:0">' +
+    li('Đã học', pg.used + (pg.total ? '/' + pg.total : '') + ' buổi') +
+    (pg.total ? li('Còn lại', pg.remaining + ' buổi') : '') +
+    (pg.attendance !== null ? li('Chuyên cần', pg.attendance + '% số buổi có mặt') : '') +
+    '</ul>';
+  if (pg.topics.length) {
+    body += '<p style="margin-top:18px"><b>Các chủ đề bạn đã học:</b></p><ul style="padding-left:20px;margin:0">' +
+      pg.topics.slice(-20).map(function (t) { return '<li>' + esc_(t) + '</li>'; }).join('') + '</ul>';
+  }
+  if (renewal) {
+    body += '<p style="margin-top:18px">Khóa học của bạn còn <b>' + pg.remaining + ' buổi</b>. Nếu bạn muốn học tiếp để giữ nhịp luyện nói, hãy nhắn Annie' + contact +
+      ' để cùng chọn lộ trình và lịch cho giai đoạn tiếp theo trước khi khóa hiện tại kết thúc.</p>';
+  } else {
+    body += '<p style="margin-top:18px">Có câu hỏi về lộ trình, bạn cứ nhắn Annie' + contact + ' nhé.</p>';
+  }
+  body += '<p>Cảm ơn bạn đã học cùng Annie!</p>';
+  return emailShell_('Chào ' + esc_(st.name) + ',', body);
+}
+
+/** Annie bấm gửi tổng kết tiến độ cho 1 học viên */
+function adminSendProgress_(body) {
+  const st = tableRead_('students').rows.filter(function (r) { return r.studentId === String(body.studentId || ''); })[0];
+  if (!st) throw appError_('not_found', 'Không tìm thấy học viên.');
+  if (!st.email) throw appError_('invalid', 'Học viên chưa có email. Thêm email trong mục Thông tin trước.');
+  const pg = progressOf_(st, tableRead_('sessions').rows);
+  const renewal = !!body.renewal;
+  MailApp.sendEmail({
+    to: st.email,
+    subject: (renewal ? 'Tổng kết và lộ trình tiếp theo' : 'Tổng kết quá trình học') + ' – ' + CONFIG.BRAND,
+    htmlBody: progressHtml_(st, pg, renewal),
+    name: 'Coach Annie – ' + CONFIG.BRAND,
+  });
+  if (renewal) {
+    withLock_(function () {
+      const t = tableRead_('students');
+      const rec = t.rows.filter(function (r) { return r.studentId === st.studentId; })[0];
+      tableUpdate_('students', t, rec, { renewalSentAt: new Date() });
+    });
+  }
+  return { ok: true, sentTo: st.email };
+}
+
+/** Chạy cùng email mỗi sáng: tự gửi tổng kết + mời gia hạn khi học viên còn ≤ 3 buổi (mỗi khóa 1 lần) */
+function sendRenewalOffers_(students, sessions) {
+  const sent = [];
+  students.forEach(function (st) {
+    if (st.status !== 'ACTIVE' || !st.email || st.renewalSentAt || !Number(st.totalSessions)) return;
+    const pg = progressOf_(st, sessions);
+    if (pg.remaining > 3 || pg.used === 0) return;
+    try {
+      adminSendProgress_({ studentId: st.studentId, renewal: true });
+      sent.push(st.name);
+    } catch (err) {
+      logError_('renewalOffer', err);
+    }
+  });
+  return sent;
+}
+
+/** Khách đã học thử nhưng chưa đóng học phí: cần Annie nhắn lại */
+function trialFollowUps_(leads) {
+  const now = Date.now();
+  return leads
+    .filter(function (l) {
+      if (['PAID', 'NOT_INTERESTED'].indexOf(l.status) >= 0) return false;
+      if (!(l.trialAt instanceof Date)) return false;
+      const days = (now - l.trialAt.getTime()) / 864e5;
+      return (l.status === 'TRIAL_COMPLETED' || l.status === 'TRIAL_BOOKED' || l.status === 'FOLLOW_UP') && days >= 1 && days <= 21;
+    })
+    .map(function (l) { return { lead: l, days: Math.floor((now - l.trialAt.getTime()) / 864e5) }; })
+    .sort(function (a, b) { return a.days - b.days; });
 }
 
 /* ============================== ĐỒNG BỘ GOOGLE CALENDAR → TRANG QUẢN TRỊ ==============================

@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { ApiError } from "@/lib/api";
+import { site } from "@/lib/site";
 import {
   PAYMENT_METHODS,
   SESSION_STATUSES,
@@ -524,9 +525,9 @@ function MeetRow({ student, api, demo, mutate }: { student: Student; api: Api; d
 
 /* ============================== Hồ sơ học viên ============================== */
 
-type DrawerTab = "sessions" | "payments" | "info";
+type DrawerTab = "sessions" | "payments" | "care" | "info";
 
-export function StudentDrawer({ student, crm, api, demo, mutate, onClose, onOpenSession }: { student: Student | null; crm: Crm; api: Api; demo: boolean; mutate: Mutate; onClose: () => void; onOpenSession: (s: Session) => void }) {
+export function StudentDrawer({ student, crm, api, demo, mutate, onClose, onOpenSession, leads = [] }: { student: Student | null; crm: Crm; api: Api; demo: boolean; mutate: Mutate; onClose: () => void; onOpenSession: (s: Session) => void; leads?: Lead[] }) {
   const isNew = !student;
   const [tab, setTab] = useState<DrawerTab>(isNew ? "info" : "sessions");
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -622,6 +623,7 @@ export function StudentDrawer({ student, crm, api, demo, mutate, onClose, onOpen
               [
                 ["sessions", `Buổi học${st ? ` (${st.sessions.filter((s) => s.status !== "CANCELLED").length})` : ""}`],
                 ["payments", `Học phí${st ? ` (${st.payments.length})` : ""}`],
+                ["care", "Gia hạn & giới thiệu"],
                 ["info", "Thông tin"],
               ] as [DrawerTab, string][]
             )
@@ -709,6 +711,8 @@ export function StudentDrawer({ student, crm, api, demo, mutate, onClose, onOpen
               )}
             </>
           )}
+
+          {tab === "care" && student && st && <CarePanel student={student} st={st} api={api} demo={demo} leads={leads} />}
 
           {tab === "info" && <StudentForm student={student} api={api} demo={demo} mutate={mutate} setMsg={setMsg} onCreated={onClose} />}
         </div>
@@ -982,6 +986,84 @@ function GenerateDialog({ student, unscheduled, api, mutate, onClose, onDone }: 
         <p className="text-sm leading-relaxed text-ink-soft">Học viên chưa có lịch học cố định hợp lệ. Vào mục Thông tin, điền lịch theo mẫu “T3 20:30; T5 21:30” rồi quay lại đây.</p>
       )}
     </Modal>
+  );
+}
+
+/* ---------- Gia hạn & giới thiệu ---------- */
+
+export const refCodeOf = (studentId: string) => studentId.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+function CarePanel({ student, st, api, demo, leads }: { student: Student; st: ReturnType<typeof statsOf>; api: Api; demo: boolean; leads: Lead[] }) {
+  const code = refCodeOf(student.studentId);
+  const link = `${site.siteUrl.replace(/\/$/, "")}/?ref=${code}`;
+  const referred = leads.filter((l) => l.ref === code);
+  const paid = referred.filter((l) => l.status === "PAID").length;
+  const first = student.name.trim().split(/\s+/).pop();
+  const share = `Mình đang học tiếng Anh giao tiếp công việc 1-1 với Coach Annie. Bạn đăng ký học thử miễn phí qua link này nhé: ${link}`;
+  const [copied, setCopied] = useState("");
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  async function copy(text: string, key: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(key);
+      setTimeout(() => setCopied(""), 1500);
+    } catch {
+      /* trình duyệt chặn sao chép */
+    }
+  }
+  async function send(renewal: boolean) {
+    setBusy(renewal ? "renew" : "progress");
+    setMsg(null);
+    try {
+      const r = await api<{ sentTo: string }>("adminSendProgress", { studentId: student.studentId, renewal });
+      setMsg({ type: "ok", text: `Đã gửi tới ${r.sentTo}.` });
+    } catch (e) {
+      setMsg({ type: "err", text: errText(e) });
+    } finally {
+      setBusy("");
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      <Notice msg={msg} />
+      <section className="rounded-2xl bg-white/70 p-4">
+        <h3 className="font-bold">Tổng kết và gia hạn</h3>
+        <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+          Email gồm số buổi đã học, chuyên cần và các chủ đề đã học. Khi học viên còn 3 buổi trở xuống, hệ thống tự gửi bản có lời mời học tiếp vào sáng hôm sau (mỗi khóa 1 lần).
+          {student.renewalSentAt ? ` Đã gửi mời gia hạn ngày ${dayLabel(student.renewalSentAt.slice(0, 10))}.` : ""}
+        </p>
+        {!student.email && <p className="mt-2 text-sm font-medium text-[#b4320c]">Học viên chưa có email. Thêm ở mục Thông tin.</p>}
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" onClick={() => send(false)} disabled={demo || !student.email || !!busy} className="btn btn-ghost min-h-10 px-4 text-sm">
+            {busy === "progress" ? "Đang gửi…" : "Gửi tổng kết tiến độ"}
+          </button>
+          <button type="button" onClick={() => send(true)} disabled={demo || !student.email || !!busy} className="btn btn-primary min-h-10 px-4 text-sm">
+            {busy === "renew" ? "Đang gửi…" : `Gửi mời gia hạn (còn ${st.remaining} buổi)`}
+          </button>
+        </div>
+      </section>
+
+      <section className="rounded-2xl bg-white/70 p-4">
+        <h3 className="font-bold">Link giới thiệu của {student.name}</h3>
+        <p className="mt-1 text-sm leading-relaxed text-ink-soft">Bạn bè đăng ký học thử qua link này sẽ hiện “Học viên giới thiệu: {student.name}” trong danh sách khách đăng ký.</p>
+        <div className="mt-3 flex items-center gap-2">
+          <code className="min-w-0 flex-1 truncate rounded-xl bg-blush px-3 py-2 text-sm text-wine-deep">{link}</code>
+          <button type="button" onClick={() => copy(link, "link")} className="btn btn-ghost min-h-10 shrink-0 px-4 text-sm">
+            {copied === "link" ? "Đã chép" : "Chép link"}
+          </button>
+        </div>
+        <button type="button" onClick={() => copy(share, "share")} className="mt-2 text-sm font-semibold text-wine hover:underline">
+          {copied === "share" ? "Đã chép tin nhắn" : `Chép tin nhắn mẫu để ${first} gửi bạn bè`}
+        </button>
+        <p className="mt-3 text-sm">
+          Đã giới thiệu: <b>{referred.length}</b> khách{referred.length ? `, ${paid} đã đóng học phí` : ""}.
+        </p>
+        {referred.length > 0 && <p className="mt-1 text-xs text-ink-soft">{referred.map((l) => l.name).join(", ")}</p>}
+      </section>
+    </div>
   );
 }
 
