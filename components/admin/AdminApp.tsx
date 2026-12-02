@@ -171,7 +171,7 @@ function Console({ token, demo, onLogout }: { token: string | null; demo: boolea
       ]);
       setLeads(r.leads);
       setSheetUrl(r.sheetUrl);
-      if (c) setCrm({ students: c.students, sessions: c.sessions, payments: c.payments });
+      if (c) setCrm({ students: c.students, sessions: c.sessions, payments: c.payments, digest: c.digest });
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Không tải được dữ liệu.");
     } finally {
@@ -284,7 +284,7 @@ function Console({ token, demo, onLogout }: { token: string | null; demo: boolea
             ) : tab === "students" ? (
               <StudentsPanel crm={crm} onOpen={setOpenStudent} onNew={() => setOpenStudent("new")} onImport={importLegacy} demo={demo} />
             ) : tab === "schedule" ? (
-              <SchedulePanel crm={crm} onOpenSession={setOpenSession} onOpenStudent={setOpenStudent} />
+              <SchedulePanel crm={crm} api={api} demo={demo} mutate={mutate} onOpenSession={setOpenSession} onOpenStudent={setOpenStudent} />
             ) : tab === "finance" ? (
               <FinancePanel crm={crm} onOpenStudent={setOpenStudent} />
             ) : (

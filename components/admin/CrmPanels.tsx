@@ -813,7 +813,7 @@ export function SessionDialog({ session, crm, api, demo, mutate, onClose }: { se
 
 /* ============================== Lịch dạy tuần ============================== */
 
-export function SchedulePanel({ crm, onOpenSession, onOpenStudent }: { crm: Crm; onOpenSession: (s: Session) => void; onOpenStudent: (id: string) => void }) {
+export function SchedulePanel({ crm, api, demo, mutate, onOpenSession, onOpenStudent }: { crm: Crm; api: Api; demo: boolean; mutate: Mutate; onOpenSession: (s: Session) => void; onOpenStudent: (id: string) => void }) {
   const today = nowVn().slice(0, 10);
   const [week, setWeek] = useState(() => mondayOf(today));
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
@@ -849,6 +849,8 @@ export function SchedulePanel({ crm, onOpenSession, onOpenStudent }: { crm: Crm;
         Tuần này: <b className="text-ink">{active.length} buổi</b>, đã điểm danh {marked.length}, tổng {active.reduce((n, s) => n + (Number(s.duration) || 60), 0) / 60} giờ dạy.
       </p>
 
+      <CalendarLink crm={crm} api={api} demo={demo} mutate={mutate} />
+
       {overdue.length > 0 && (
         <div className="rounded-[1.25rem] border border-amber-200 bg-amber-50/90 p-4">
           <p className="font-semibold text-amber-900">{overdue.length} buổi đã qua chưa điểm danh</p>
@@ -878,8 +880,16 @@ export function SchedulePanel({ crm, onOpenSession, onOpenStudent }: { crm: Crm;
                 {list.length ? (
                   list.map((s) => (
                     <button key={s.sessionId} type="button" onClick={() => onOpenSession(s)} className={`block w-full rounded-xl p-2.5 text-left text-sm transition hover:-translate-y-0.5 ${SESSION_STATUS_STYLE[s.status]} ${s.status === "SCHEDULED" ? "bg-white" : ""}`}>
-                      <span className="block text-xs font-bold tabular-nums">
-                        {timeLabel(s.start)} · {s.duration}′
+                      <span className="flex items-center justify-between gap-1 text-xs font-bold tabular-nums">
+                        <span>
+                          {timeLabel(s.start)} · {s.duration}′
+                        </span>
+                        {s.calendarEventId && (
+                          <svg width="12" height="12" viewBox="0 0 20 20" aria-label="Đã có trên Google Calendar" className="shrink-0 opacity-70">
+                            <rect x="3" y="4.5" width="14" height="12.5" rx="2.5" fill="none" stroke="currentColor" strokeWidth="2" />
+                            <path d="M3 8.5h14" stroke="currentColor" strokeWidth="2" />
+                          </svg>
+                        )}
                       </span>
                       <span className="block font-semibold leading-snug [overflow-wrap:anywhere]">{s.studentName}</span>
                       <span className="block text-xs opacity-80">
@@ -910,6 +920,101 @@ export function SchedulePanel({ crm, onOpenSession, onOpenStudent }: { crm: Crm;
         </p>
       )}
     </div>
+  );
+}
+
+function CalendarLink({ crm, api, demo, mutate }: { crm: Crm; api: Api; demo: boolean; mutate: Mutate }) {
+  const now = nowVn();
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const unsynced = crm.sessions.filter((s) => s.status === "SCHEDULED" && !s.calendarEventId && s.start > now).length;
+  const toPlan = crm.students
+    .filter((s) => s.status === "ACTIVE" && parseSchedule(s.schedule).length)
+    .map((s) => ({ s, st: statsOf(s, crm, now) }))
+    .filter(({ st }) => st.unscheduled > 0);
+  const digest = crm.digest;
+
+  async function run(key: string, fn: () => Promise<string>) {
+    setBusy(key);
+    setMsg(null);
+    try {
+      setMsg({ type: "ok", text: await fn() });
+    } catch (e) {
+      setMsg({ type: "err", text: errText(e) });
+    } finally {
+      setBusy("");
+    }
+  }
+  const sync = () =>
+    run("sync", async () => {
+      const r = await api<{ added: number; errors: number; left: number; sessions: Session[] }>("adminSyncCalendar");
+      mutate((c) => ({ ...c, sessions: r.sessions }));
+      return `Đã đưa ${r.added} buổi lên Google Calendar.${r.errors ? ` ${r.errors} buổi bị lỗi.` : ""}${r.left ? ` Còn ${r.left} buổi, bấm thêm lần nữa.` : ""}`;
+    });
+  const planAll = () =>
+    run("plan", async () => {
+      let total = 0;
+      for (const { s, st } of toPlan) {
+        const r = await api<{ created: Session[]; student: Student }>("adminGenerateSessions", { studentId: s.studentId, count: st.unscheduled, calendar: true });
+        total += r.created.length;
+        mutate((c) => ({ ...c, sessions: [...c.sessions, ...r.created], students: c.students.map((x) => (x.studentId === r.student.studentId ? r.student : x)) }));
+      }
+      return `Đã xếp ${total} buổi cho ${toPlan.length} học viên và đưa lên Google Calendar.`;
+    });
+  const setDigest = (on: boolean) =>
+    run("digest", async () => {
+      const r = await api<{ digest: NonNullable<Crm["digest"]> }>("adminDigest", { on });
+      mutate((c) => ({ ...c, digest: r.digest }));
+      return on ? `Đã bật. Mỗi sáng ${r.digest.hour} giờ, email lịch dạy gửi tới ${r.digest.email}.` : "Đã tắt email lịch dạy mỗi sáng.";
+    });
+  const test = () =>
+    run("test", async () => {
+      await api("adminDigest", { test: true });
+      return `Đã gửi email lịch dạy hôm nay tới ${digest?.email || "email của Annie"}.`;
+    });
+
+  return (
+    <section className="glass-strong rounded-[1.5rem] p-4 md:p-5" aria-label="Google Calendar và thông báo">
+      <div className="grid gap-4 md:grid-cols-2">
+        <div>
+          <h3 className="font-bold">Google Calendar</h3>
+          <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+            Mỗi buổi học là một sự kiện trên lịch của Annie, có link Meet và nhắc trên điện thoại trước 60 phút và 15 phút. Điểm danh xong, sự kiện đổi màu.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {toPlan.length > 0 && (
+              <button type="button" onClick={planAll} disabled={!!busy || demo} className="btn btn-primary min-h-10 px-4 text-sm">
+                {busy === "plan" ? "Đang xếp lịch…" : `Xếp lịch cho ${toPlan.length} học viên đang học`}
+              </button>
+            )}
+            <button type="button" onClick={sync} disabled={!!busy || demo || !unsynced} className="btn btn-ghost min-h-10 px-4 text-sm">
+              {busy === "sync" ? "Đang đưa lên lịch…" : unsynced ? `Đưa ${unsynced} buổi lên Google Calendar` : "Mọi buổi sắp tới đã có trên lịch"}
+            </button>
+          </div>
+        </div>
+        <div className="md:border-l md:border-rose-line/70 md:pl-5">
+          <h3 className="font-bold">Email lịch dạy mỗi sáng</h3>
+          <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+            {digest?.on
+              ? `Đang bật: khoảng ${digest.hour} giờ sáng mỗi ngày, gửi tới ${digest.email}. Có lịch hôm nay, ngày mai, học thử và việc cần làm.`
+              : "Mỗi sáng nhận 1 email: buổi dạy hôm nay và ngày mai, buổi học thử, buổi chưa điểm danh, khách mới chưa liên hệ, học viên sắp hết khóa."}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" onClick={() => setDigest(!digest?.on)} disabled={!!busy || demo || !digest} className={`btn min-h-10 px-4 text-sm ${digest?.on ? "btn-ghost" : "btn-primary"}`}>
+              {busy === "digest" ? "Đang lưu…" : digest?.on ? "Tắt email mỗi sáng" : "Bật email mỗi sáng"}
+            </button>
+            <button type="button" onClick={test} disabled={!!busy || demo || !digest} className="btn btn-ghost min-h-10 px-4 text-sm">
+              {busy === "test" ? "Đang gửi…" : "Gửi thử ngay"}
+            </button>
+          </div>
+        </div>
+      </div>
+      {msg && (
+        <div className="mt-4">
+          <Notice msg={msg} />
+        </div>
+      )}
+    </section>
   );
 }
 

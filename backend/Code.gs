@@ -132,6 +132,10 @@ function doPost(e) {
         return json_(adminPaymentSave_(body));
       case 'adminPaymentDelete':
         return json_(adminPaymentDelete_(body));
+      case 'adminSyncCalendar':
+        return json_(adminSyncCalendar_());
+      case 'adminDigest':
+        return json_(adminDigest_(body));
       case 'adminImportLegacy':
         return json_(adminImportLegacy_(body));
       case 'adminChangePassword':
@@ -1134,6 +1138,7 @@ function adminCrm_() {
     students: tableRead_('students').rows.map(function (r) { return publicRow_('students', r); }),
     sessions: tableRead_('sessions').rows.map(function (r) { return publicRow_('sessions', r); }),
     payments: tableRead_('payments').rows.map(function (r) { return publicRow_('payments', r); }),
+    digest: digestStatus_(),
   };
 }
 
@@ -1283,8 +1288,9 @@ function adminSessionSave_(body) {
         if (rec.status === 'CANCELLED') {
           deleteCalendarEvent_(rec.calendarEventId);
           tableUpdate_('sessions', t, rec, { calendarEventId: '' });
-        } else if (moved || resized) {
-          moveCalendarEvent_(rec);
+        } else {
+          if (moved || resized) moveCalendarEvent_(rec);
+          if (changes.status) colorCalendarEvent_(rec);
         }
       }
       return { ok: true, session: publicRow_('sessions', rec) };
@@ -1410,7 +1416,8 @@ function addSessionToCalendar_(st, sess, notify) {
       start: { dateTime: sess.start.toISOString(), timeZone: CONFIG.TZ },
       end: { dateTime: end.toISOString(), timeZone: CONFIG.TZ },
       attendees: attendees,
-      reminders: { useDefault: true },
+      reminders: CALENDAR_REMINDERS,
+      colorId: SESSION_COLORS.SCHEDULED,
     };
     let opts = { sendUpdates: attendees.length ? 'all' : 'none' };
     if (st.meetLink) {
@@ -1658,6 +1665,178 @@ function importLegacyStudents() {
   );
 }
 
+/* ============================== LỊCH GOOGLE + EMAIL MỖI SÁNG ============================== */
+
+// Nhắc trên điện thoại (ứng dụng Google Calendar): trước 60 phút và 15 phút
+const CALENDAR_REMINDERS = { useDefault: false, overrides: [{ method: 'popup', minutes: 60 }, { method: 'popup', minutes: 15 }] };
+// Màu sự kiện theo điểm danh: Lam = sắp học, Xanh lá = có mặt, Vàng = vắng có phép, Đỏ = vắng không phép, Xám = hủy
+const SESSION_COLORS = { SCHEDULED: '9', PRESENT: '10', EXCUSED: '5', ABSENT: '11', CANCELLED: '8' };
+const DIGEST_HOUR = 6;
+
+function colorCalendarEvent_(sess) {
+  if (!sess.calendarEventId || typeof Calendar === 'undefined') return;
+  try {
+    Calendar.Events.patch({ colorId: SESSION_COLORS[sess.status] || SESSION_COLORS.SCHEDULED }, 'primary', stripCalId_(sess.calendarEventId), { sendUpdates: 'none' });
+  } catch (err) {
+    logError_('colorCalendarEvent', err);
+  }
+}
+
+/** Đưa mọi buổi sắp tới chưa có trên Google Calendar lên lịch (mỗi lần tối đa 80 buổi). */
+function adminSyncCalendar_() {
+  return withLock_(function () {
+    const t = tableRead_('sessions');
+    const students = {};
+    tableRead_('students').rows.forEach(function (r) { students[r.studentId] = r; });
+    const now = Date.now();
+    const todo = t.rows
+      .filter(function (r) { return r.status === 'SCHEDULED' && !r.calendarEventId && r.start instanceof Date && r.start.getTime() > now && students[r.studentId]; })
+      .sort(function (a, b) { return a.start - b.start; });
+    let added = 0;
+    let errors = 0;
+    todo.slice(0, 80).forEach(function (sess) {
+      try {
+        addSessionToCalendar_(students[sess.studentId], sess, false);
+        tableUpdate_('sessions', t, sess, { calendarEventId: sess.calendarEventId, updatedAt: new Date() });
+        added++;
+      } catch (err) {
+        errors++;
+        logError_('syncCalendar', err);
+      }
+    });
+    return { ok: true, added: added, errors: errors, left: Math.max(0, todo.length - 80), sessions: adminCrm_().sessions };
+  });
+}
+
+function syncCalendar() {
+  const r = adminSyncCalendar_();
+  uiAlert_('Đã đưa ' + r.added + ' buổi học lên Google Calendar.' + (r.errors ? ' ' + r.errors + ' buổi bị lỗi.' : '') + (r.left ? ' Còn ' + r.left + ' buổi, chạy lại lần nữa.' : ''));
+}
+
+/* ---------- Email lịch dạy mỗi sáng ---------- */
+
+function digestStatus_() {
+  const on = ScriptApp.getProjectTriggers().some(function (tr) { return tr.getHandlerFunction() === 'sendDailyDigest'; });
+  return { on: on, hour: DIGEST_HOUR, email: prop_('NOTIFY_EMAIL') || CONFIG.DEFAULT_NOTIFY_EMAIL };
+}
+
+function setDigest_(on) {
+  ScriptApp.getProjectTriggers().forEach(function (tr) {
+    if (tr.getHandlerFunction() === 'sendDailyDigest') ScriptApp.deleteTrigger(tr);
+  });
+  if (on) ScriptApp.newTrigger('sendDailyDigest').timeBased().everyDays(1).atHour(DIGEST_HOUR).nearMinute(0).inTimezone(CONFIG.TZ).create();
+  return digestStatus_();
+}
+
+function adminDigest_(body) {
+  if (body.test) {
+    sendDailyDigest();
+    return { ok: true, digest: digestStatus_(), sent: true };
+  }
+  return { ok: true, digest: setDigest_(!!body.on) };
+}
+
+function enableDailyDigest() {
+  setDigest_(true);
+  uiAlert_('Đã bật. Mỗi sáng khoảng ' + DIGEST_HOUR + ' giờ, Annie nhận email lịch dạy trong ngày.');
+}
+
+function uiAlert_(msg) {
+  try {
+    SpreadsheetApp.getUi().alert(msg);
+  } catch (e) {
+    Logger.log(msg);
+  }
+}
+
+/** Email gửi Annie mỗi sáng: lịch dạy hôm nay, học thử, ngày mai, việc cần làm. */
+function sendDailyDigest() {
+  const tz = CONFIG.TZ;
+  const now = new Date();
+  const today = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
+  const tomorrow = Utilities.formatDate(new Date(now.getTime() + 864e5), tz, 'yyyy-MM-dd');
+  const dayOf = function (d) { return d instanceof Date ? Utilities.formatDate(d, tz, 'yyyy-MM-dd') : ''; };
+  const hm = function (d) { return Utilities.formatDate(d, tz, 'HH:mm'); };
+  const DOW = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+  const dowOf = function (d) { return DOW[Number(Utilities.formatDate(d, tz, 'u')) % 7]; };
+
+  const students = {};
+  tableRead_('students').rows.forEach(function (r) { students[r.studentId] = r; });
+  const sessions = tableRead_('sessions').rows.filter(function (r) { return r.start instanceof Date; });
+  const counted = {};
+  sessions
+    .filter(function (r) { return r.status !== 'CANCELLED'; })
+    .sort(function (a, b) { return a.start - b.start; })
+    .forEach(function (r) {
+      counted[r.studentId] = (counted[r.studentId] || 0) + 1;
+      r._no = counted[r.studentId];
+    });
+  const live = function (day) {
+    return sessions.filter(function (r) { return r.status !== 'CANCELLED' && dayOf(r.start) === day; }).sort(function (a, b) { return a.start - b.start; });
+  };
+  const leads = readLeads_(leadsSheet_());
+  const trials = function (day) {
+    return leads.filter(function (l) { return l.status === 'TRIAL_BOOKED' && l.trialAt instanceof Date && dayOf(l.trialAt) === day; }).sort(function (a, b) { return a.trialAt - b.trialAt; });
+  };
+
+  const row = function (time, title, sub, link) {
+    return '<tr><td style="padding:8px 12px 8px 0;vertical-align:top;font-weight:bold;color:#9F1239;white-space:nowrap">' + time + '</td><td style="padding:8px 0;border-bottom:1px solid #f3d9e0"><b>' + esc_(title) + '</b>' +
+      (sub ? '<br><span style="color:#5e5254;font-size:13px">' + esc_(sub) + '</span>' : '') +
+      (link ? '<br><a href="' + esc_(link) + '" style="color:#9F1239;font-size:13px">Vào Google Meet</a>' : '') + '</td></tr>';
+  };
+  const block = function (title, rowsHtml, empty) {
+    return '<h3 style="margin:24px 0 6px;font-size:16px">' + title + '</h3>' + (rowsHtml ? '<table style="border-collapse:collapse;width:100%">' + rowsHtml + '</table>' : '<p style="color:#5e5254;margin:0">' + empty + '</p>');
+  };
+  const sessRows = function (list) {
+    return list.map(function (r) {
+      const st = students[r.studentId] || {};
+      const sub = ['Buổi ' + r._no + '/' + (st.totalSessions || '?'), st.course, r.topic].filter(String).join(' · ');
+      return row(hm(r.start), r.studentName, sub, st.meetLink);
+    }).join('');
+  };
+  const trialRows = function (list) {
+    return list.map(function (l) { return row(hm(l.trialAt), 'Học thử: ' + l.name, [l.phone, l.job, l.goal].filter(String).join(' · '), l.meetLink); }).join('');
+  };
+
+  const todayS = live(today);
+  const todayT = trials(today);
+  const tomorrowS = live(tomorrow);
+  const tomorrowT = trials(tomorrow);
+  const overdue = sessions.filter(function (r) { return r.status === 'SCHEDULED' && r.start.getTime() < now.getTime(); });
+  const newLeads = leads.filter(function (l) { return l.status === 'NEW'; });
+  const ending = Object.keys(students).filter(function (id) {
+    const st = students[id];
+    if (st.status !== 'ACTIVE' || !Number(st.totalSessions)) return false;
+    const used = sessions.filter(function (r) { return r.studentId === id && (r.status === 'PRESENT' || r.status === 'ABSENT'); }).length;
+    return Number(st.totalSessions) - used <= 3;
+  });
+
+  const todo = [];
+  if (overdue.length) todo.push(overdue.length + ' buổi đã qua chưa điểm danh');
+  if (newLeads.length) todo.push(newLeads.length + ' khách đăng ký mới chưa liên hệ');
+  if (ending.length) todo.push('Sắp hết khóa, nên tư vấn gia hạn: ' + ending.map(function (id) { return students[id].name; }).join(', '));
+
+  const total = todayS.length + todayT.length;
+  const adminUrl = prop_('ADMIN_URL');
+  const html =
+    '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.55;color:#202020;max-width:600px">' +
+    '<p style="font-size:18px;font-weight:bold;color:#9F1239;margin:0 0 4px">Lịch dạy ' + dowOf(now) + ', ' + Utilities.formatDate(now, tz, 'dd/MM/yyyy') + '</p>' +
+    '<p style="margin:0;color:#5e5254">' + (total ? 'Hôm nay Annie có ' + todayS.length + ' buổi dạy' + (todayT.length ? ' và ' + todayT.length + ' buổi học thử' : '') + '.' : 'Hôm nay Annie không có buổi dạy nào.') + '</p>' +
+    block('Hôm nay', sessRows(todayS) + trialRows(todayT), 'Không có buổi học.') +
+    block('Ngày mai, ' + dowOf(new Date(now.getTime() + 864e5)), sessRows(tomorrowS) + trialRows(tomorrowT), 'Không có buổi học.') +
+    (todo.length ? '<h3 style="margin:24px 0 6px;font-size:16px">Việc cần làm</h3><ul style="margin:0;padding-left:20px">' + todo.map(function (x) { return '<li>' + esc_(x) + '</li>'; }).join('') + '</ul>' : '') +
+    (adminUrl ? '<p style="margin-top:24px"><a href="' + esc_(adminUrl) + '" style="background:#9F1239;color:#fff;padding:10px 18px;border-radius:999px;text-decoration:none;font-weight:bold">Mở trang quản trị</a></p>' : '') +
+    '</div>';
+
+  const to = prop_('NOTIFY_EMAIL') || CONFIG.DEFAULT_NOTIFY_EMAIL;
+  MailApp.sendEmail({
+    to: to,
+    subject: (total ? '[' + total + ' buổi] ' : '') + 'Lịch dạy hôm nay ' + Utilities.formatDate(now, tz, 'dd/MM') + ' – ' + CONFIG.BRAND,
+    htmlBody: html,
+    name: CONFIG.BRAND,
+  });
+}
+
 /* ============================== MENU TRONG GOOGLE SHEET ============================== */
 
 function onOpen() {
@@ -1667,6 +1846,9 @@ function onOpen() {
     .addItem('2. Đặt / đổi mật khẩu admin', 'setAdminPassword')
     .addItem('3. Gửi email thử cho Annie', 'sendTestEmail')
     .addItem('4. Nhập học viên từ file quản lý cũ', 'importLegacyStudents')
+    .addItem('5. Đưa các buổi học sắp tới lên Google Calendar', 'syncCalendar')
+    .addItem('6. Bật email lịch dạy mỗi sáng', 'enableDailyDigest')
+    .addItem('7. Gửi thử email lịch dạy hôm nay', 'sendDailyDigest')
     .addToUi();
 }
 
