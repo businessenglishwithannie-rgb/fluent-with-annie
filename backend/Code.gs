@@ -1512,6 +1512,13 @@ function adminPaymentDelete_(body) {
 
 /* ---------- Nhập dữ liệu từ file quản lý học viên cũ ---------- */
 
+/**
+ * Đồng bộ từ file quản lý cũ (chạy bao nhiêu lần cũng được):
+ * - Học viên mới trong file → thêm. Học viên đã có → cập nhật các ô có dữ liệu trong file.
+ * - Buổi học khớp theo ngày: có rồi thì cập nhật điểm danh/nội dung, chưa có thì thêm.
+ * - Thanh toán khớp theo ngày + số tiền: chưa có thì thêm.
+ * Không xóa gì Annie đã nhập trên trang quản trị; ô trống trong file không ghi đè.
+ */
 function adminImportLegacy_(body) {
   const id = clean_(body.spreadsheetId, 100) || LEGACY_SPREADSHEET_ID;
   let src;
@@ -1520,9 +1527,12 @@ function adminImportLegacy_(body) {
   } catch (err) {
     throw appError_('not_found', 'Không mở được file cũ. Kiểm tra tài khoản Google đang chạy hệ thống có quyền xem file này.');
   }
-  const summary = { students: 0, sessions: 0, payments: 0, skipped: [] };
-  const existing = {};
-  tableRead_('students').rows.forEach(function (r) { if (r.legacyKey) existing[r.legacyKey] = true; });
+  const summary = { students: 0, updated: 0, sessions: 0, sessionsUpdated: 0, payments: 0, skipped: [] };
+  const byKey = {};
+  tableRead_('students').rows.forEach(function (r) { if (r.legacyKey) byKey[r.legacyKey] = r.studentId; });
+  const statusMap = { 'đang học': 'ACTIVE', 'sắp học': 'PENDING', 'chưa xác nhận': 'PENDING', 'đang chờ phản hồi': 'PENDING', 'bảo lưu': 'PAUSED', 'hoàn thành': 'COMPLETED', 'đã hoàn thành': 'COMPLETED', 'nghỉ học': 'DROPPED', 'đã nghỉ': 'DROPPED' };
+  const attMap = { 'có mặt': 'PRESENT', 'vắng có phép': 'EXCUSED', 'vắng không phép': 'ABSENT', 'vắng': 'ABSENT', 'hủy': 'CANCELLED', 'nghỉ': 'CANCELLED' };
+  const dayKey = function (d) { return d instanceof Date ? Utilities.formatDate(d, CONFIG.TZ, 'yyyy-MM-dd') : ''; };
 
   src.getSheets().forEach(function (sh) {
     const values = sh.getDataRange().getDisplayValues();
@@ -1531,38 +1541,50 @@ function adminImportLegacy_(body) {
     const name = kv['Họ và tên'];
     if (!name) return;
     const key = id + ':' + sh.getName();
-    if (existing[key]) {
-      summary.skipped.push(name + ' (đã nhập trước đó)');
+
+    // Hồ sơ: chỉ đưa vào các ô có dữ liệu
+    const prof = { name: name };
+    const phone = normalizePhone_(kv['Số điện thoại'] || '');
+    if (phone) prof.phone = phone;
+    if (/@/.test(kv['Email'] || '')) prof.email = kv['Email'];
+    if (kv['Khóa học']) prof.course = kv['Khóa học'];
+    const stt = statusMap[(kv['Trạng thái học viên'] || '').toLowerCase()];
+    if (stt) prof.status = stt;
+    const fee = moneyOf_(kv['Giá khóa học (VNĐ)']);
+    if (fee) prof.fee = fee;
+    const sd = dayOf_(kv['Ngày bắt đầu']);
+    if (sd) prof.startDate = sd;
+    const ed = dayOf_(kv['Ngày kết thúc dự kiến']);
+    if (ed) prof.endDate = ed;
+    if (kv['Lịch học cố định']) prof.schedule = kv['Lịch học cố định'];
+
+    let studentId = byKey[key];
+    try {
+      if (studentId) {
+        adminStudentSave_({ student: Object.assign({ studentId: studentId }, prof) });
+        summary.updated++;
+      } else {
+        const created = adminStudentSave_({ student: Object.assign({ status: 'ACTIVE', totalSessions: 24, duration: 60, source: 'File quản lý cũ' }, prof) }).student;
+        studentId = created.studentId;
+        withLock_(function () {
+          const t = tableRead_('students');
+          const rec = t.rows.filter(function (r) { return r.studentId === studentId; })[0];
+          tableUpdate_('students', t, rec, { legacyKey: key });
+        });
+        byKey[key] = studentId;
+        summary.students++;
+      }
+    } catch (err) {
+      summary.skipped.push(name + ' (' + (err.message || 'lỗi') + ')');
       return;
     }
 
-    const statusMap = { 'đang học': 'ACTIVE', 'sắp học': 'PENDING', 'chưa xác nhận': 'PENDING', 'đang chờ phản hồi': 'PENDING', 'bảo lưu': 'PAUSED', 'hoàn thành': 'COMPLETED', 'đã hoàn thành': 'COMPLETED', 'nghỉ học': 'DROPPED', 'đã nghỉ': 'DROPPED' };
-    const sched = kv['Lịch học cố định'] || '';
-    const student = adminStudentSave_({
-      student: {
-        name: name,
-        phone: normalizePhone_(kv['Số điện thoại'] || '') || '',
-        email: /@/.test(kv['Email'] || '') ? kv['Email'] : '',
-        course: kv['Khóa học'] || '',
-        status: statusMap[(kv['Trạng thái học viên'] || '').toLowerCase()] || 'ACTIVE',
-        totalSessions: 24,
-        fee: moneyOf_(kv['Giá khóa học (VNĐ)']),
-        startDate: dayOf_(kv['Ngày bắt đầu']),
-        endDate: dayOf_(kv['Ngày kết thúc dự kiến']),
-        schedule: sched,
-        duration: 60,
-        source: 'File quản lý cũ',
-      },
-    }).student;
-    withLock_(function () {
-      const t = tableRead_('students');
-      const rec = t.rows.filter(function (r) { return r.studentId === student.studentId; })[0];
-      tableUpdate_('students', t, rec, { legacyKey: key });
+    // Buổi học đang có của học viên, khớp theo ngày
+    const mineByDay = {};
+    tableRead_('sessions').rows.forEach(function (r) {
+      if (r.studentId === studentId && r.start instanceof Date) mineByDay[dayKey(r.start)] = r;
     });
-    summary.students++;
 
-    // Bảng điểm danh
-    const attMap = { 'có mặt': 'PRESENT', 'vắng có phép': 'EXCUSED', 'vắng không phép': 'ABSENT', 'vắng': 'ABSENT', 'hủy': 'CANCELLED', 'nghỉ': 'CANCELLED' };
     const sh_ = values.findIndex(function (r) { return r[0] === 'Buổi' && r[1] === 'Ngày học'; });
     if (sh_ >= 0) {
       for (let i = sh_ + 1; i < values.length; i++) {
@@ -1571,41 +1593,67 @@ function adminImportLegacy_(body) {
         const day = dayOf_(r[1]);
         if (!day) continue;
         const tm = String(r[2] || '').match(/(\d{1,2}):(\d{2})\s*[–-]\s*(\d{1,2}):(\d{2})/);
-        const startTime = tm ? ('0' + tm[1]).slice(-2) + ':' + tm[2] : '00:00';
-        const dur = tm ? (Number(tm[3]) * 60 + Number(tm[4])) - (Number(tm[1]) * 60 + Number(tm[2])) : 60;
-        adminSessionSave_({
-          session: {
-            studentId: student.studentId,
-            start: day + 'T' + startTime,
-            duration: dur > 0 ? dur : 60,
-            status: attMap[String(r[4] || '').trim().toLowerCase()] || 'SCHEDULED',
-            topic: r[3] || '',
-            content: r[5] || '',
-            homework: r[6] || '',
-            feedback: [r[7], r[9]].filter(String).join(' — '),
-            makeup: /^(có|x|yes|1)$/i.test(String(r[8] || '').trim()),
-          },
-        });
-        summary.sessions++;
+        const att = attMap[String(r[4] || '').trim().toLowerCase()];
+        const fields = {};
+        if (tm) {
+          fields.start = day + 'T' + ('0' + tm[1]).slice(-2) + ':' + tm[2];
+          const dur = (Number(tm[3]) * 60 + Number(tm[4])) - (Number(tm[1]) * 60 + Number(tm[2]));
+          if (dur > 0) fields.duration = dur;
+        }
+        if (att) fields.status = att;
+        if (r[3]) fields.topic = r[3];
+        if (r[5]) fields.content = r[5];
+        if (r[6]) fields.homework = r[6];
+        const fb = [r[7], r[9]].filter(String).join(' — ');
+        if (fb) fields.feedback = fb;
+        if (/^(có|x|yes|1)$/i.test(String(r[8] || '').trim())) fields.makeup = true;
+
+        const old = mineByDay[day];
+        try {
+          if (old) {
+            const changes = {};
+            const oldStart = Utilities.formatDate(old.start, CONFIG.TZ, "yyyy-MM-dd'T'HH:mm");
+            if (fields.start && fields.start !== oldStart) changes.start = fields.start;
+            if (fields.duration && fields.duration !== Number(old.duration)) changes.duration = fields.duration;
+            ['status', 'topic', 'content', 'homework', 'feedback'].forEach(function (k) { if (fields[k] && fields[k] !== String(old[k] || '')) changes[k] = fields[k]; });
+            if (fields.makeup && !old.makeup) changes.makeup = true;
+            if (Object.keys(changes).length) {
+              adminSessionSave_({ session: Object.assign({ sessionId: old.sessionId }, changes) });
+              summary.sessionsUpdated++;
+            }
+          } else {
+            const rec = adminSessionSave_({ session: Object.assign({ studentId: studentId, start: day + 'T00:00', duration: 60, status: 'SCHEDULED' }, fields) }).session;
+            mineByDay[day] = { sessionId: rec.sessionId, start: parseLocal_(rec.start.slice(0, 16)), duration: rec.duration, status: rec.status };
+            summary.sessions++;
+          }
+        } catch (err) {
+          logError_('importSession', err);
+        }
       }
     }
 
-    // Lịch sử đóng học phí
+    // Thanh toán: khớp theo ngày + số tiền
+    const paid = {};
+    tableRead_('payments').rows.forEach(function (p) {
+      if (p.studentId === studentId) {
+        const k = dayKey(p.date) + '|' + Number(p.amount);
+        paid[k] = (paid[k] || 0) + 1;
+      }
+    });
     const ph = values.findIndex(function (r) { return r[0] === 'Lần đóng' && r[2] && /Số tiền/.test(r[2]); });
     if (ph >= 0) {
       for (let i = ph + 1; i < values.length; i++) {
         const r = values[i];
         const amount = moneyOf_(r[2]);
         if (!amount) continue;
+        const date = dayOf_(r[1]);
+        const k = date + '|' + amount;
+        if (paid[k]) {
+          paid[k]--;
+          continue;
+        }
         adminPaymentSave_({
-          payment: {
-            studentId: student.studentId,
-            date: dayOf_(r[1]),
-            amount: amount,
-            method: r[3] || '',
-            reference: r[4] || '',
-            note: r[5] || 'Nhập từ file quản lý cũ',
-          },
+          payment: { studentId: studentId, date: date, amount: amount, method: r[3] || '', reference: r[4] || '', note: r[5] || 'Nhập từ file quản lý cũ' },
         });
         summary.payments++;
       }
@@ -1658,10 +1706,9 @@ function importLegacyStudents() {
   setupCrm_();
   const res = adminImportLegacy_({});
   const s = res.summary;
-  SpreadsheetApp.getUi().alert(
-    'Đã nhập ' + s.students + ' học viên, ' + s.sessions + ' buổi học, ' + s.payments + ' khoản thanh toán.' +
-      (s.skipped.length ? '\n\nBỏ qua: ' + s.skipped.join(', ') : '') +
-      '\n\nSố buổi mỗi khóa được đặt mặc định 24, Annie sửa lại trong trang quản trị nếu khác.'
+  uiAlert_(
+    'Học viên: thêm ' + s.students + ', cập nhật ' + s.updated + '. Buổi học: thêm ' + s.sessions + ', cập nhật ' + s.sessionsUpdated + '. Thanh toán: thêm ' + s.payments + '.' +
+      (s.skipped.length ? '\n\nBỏ qua: ' + s.skipped.join(', ') : '')
   );
 }
 
@@ -1845,7 +1892,7 @@ function onOpen() {
     .addItem('1. Cài đặt lần đầu', 'setup')
     .addItem('2. Đặt / đổi mật khẩu admin', 'setAdminPassword')
     .addItem('3. Gửi email thử cho Annie', 'sendTestEmail')
-    .addItem('4. Nhập học viên từ file quản lý cũ', 'importLegacyStudents')
+    .addItem('4. Cập nhật dữ liệu từ file quản lý cũ', 'importLegacyStudents')
     .addItem('5. Đưa các buổi học sắp tới lên Google Calendar', 'syncCalendar')
     .addItem('6. Bật email lịch dạy mỗi sáng', 'enableDailyDigest')
     .addItem('7. Gửi thử email lịch dạy hôm nay', 'sendDailyDigest')

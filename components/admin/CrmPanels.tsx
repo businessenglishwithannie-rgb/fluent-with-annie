@@ -110,7 +110,7 @@ function SchedulePreview({ text }: { text: string }) {
 
 /* ============================== Danh sách học viên ============================== */
 
-export function StudentsPanel({ crm, onOpen, onNew, onImport, demo }: { crm: Crm; onOpen: (id: string) => void; onNew: () => void; onImport: () => void; demo: boolean }) {
+export function StudentsPanel({ crm, onOpen, onNew, onImport, importing, demo }: { crm: Crm; onOpen: (id: string) => void; onNew: () => void; onImport: () => void; importing: boolean; demo: boolean }) {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("ACTIVE");
   const now = nowVn();
@@ -140,11 +140,12 @@ export function StudentsPanel({ crm, onOpen, onNew, onImport, demo }: { crm: Crm
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="border-l-4 border-wine pl-2.5 text-lg font-bold">Học viên</h2>
         <div className="flex flex-wrap gap-2">
-          {!crm.students.some((s) => s.legacyKey) && (
-            <button type="button" onClick={onImport} disabled={demo} className="btn btn-ghost min-h-10 px-4 text-sm">
-              Nhập từ file quản lý cũ
-            </button>
-          )}
+          <button type="button" onClick={onImport} disabled={demo || importing} className="btn btn-ghost min-h-10 px-4 text-sm" title="Lấy hồ sơ, điểm danh và học phí mới nhất từ file FLUENT WITH ANNIE | HỆ THỐNG QUẢN LÝ HỌC VIÊN">
+            <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true" className={importing ? "animate-spin" : ""}>
+              <path d="M16.5 10a6.5 6.5 0 1 1-1.9-4.6M16.5 3.5v3.9h-3.9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            {importing ? "Đang cập nhật…" : "Cập nhật từ sheet cũ"}
+          </button>
           <button type="button" onClick={onNew} className="btn btn-primary min-h-10 px-4 text-sm">
             Thêm học viên
           </button>

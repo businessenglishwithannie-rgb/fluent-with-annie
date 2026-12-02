@@ -11,6 +11,8 @@ import { nowVn, type Crm, type Session } from "./crm";
 import { BOOKED_OR_LATER, STATUSES, STATUS_LABEL, STATUS_STYLE, TRIALED_OR_LATER, type Lead, type Settings } from "./types";
 
 const TOKEN_KEY = "fwa_admin_token";
+const SLOW_ACTIONS = new Set(["adminImportLegacy", "adminSyncCalendar", "adminGenerateSessions", "adminDigest"]);
+
 type Tab = "overview" | "leads" | "students" | "schedule" | "finance" | "settings";
 
 const vnToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
@@ -141,13 +143,14 @@ function Console({ token, demo, onLogout }: { token: string | null; demo: boolea
   const [openSession, setOpenSession] = useState<Session | null>(null);
   const [convertId, setConvertId] = useState<string | null>(null);
   const [importMsg, setImportMsg] = useState("");
+  const [importing, setImporting] = useState(false);
   const mutate = useCallback((fn: (c: Crm) => Crm) => setCrm((c) => fn(c)), []);
 
   const api = useCallback(
     async <T,>(action: string, payload: Record<string, unknown> = {}): Promise<T> => {
       if (demo) throw new ApiError("demo", "Đây là chế độ xem thử, thay đổi không được lưu.");
       try {
-        return await callApi<T>(action, { ...payload, token });
+        return await callApi<T>(action, { ...payload, token }, SLOW_ACTIONS.has(action) ? 300000 : 25000);
       } catch (e) {
         if (e instanceof ApiError && e.code === "unauthorized") onLogout(e.message);
         throw e;
@@ -192,14 +195,23 @@ function Console({ token, demo, onLogout }: { token: string | null; demo: boolea
   const convertLead = leads.find((l) => l.leadId === convertId) || null;
 
   async function importLegacy() {
-    setImportMsg("Đang nhập dữ liệu từ file cũ…");
+    setImporting(true);
+    setImportMsg("Đang đọc file quản lý cũ, mất khoảng 30–60 giây…");
     try {
-      const r = await api<{ summary: { students: number; sessions: number; payments: number; skipped: string[] } }>("adminImportLegacy");
+      const r = await api<{ summary: { students: number; updated: number; sessions: number; sessionsUpdated: number; payments: number; skipped: string[] } }>("adminImportLegacy");
       const s = r.summary;
-      setImportMsg(`Đã nhập ${s.students} học viên, ${s.sessions} buổi học, ${s.payments} khoản thanh toán.${s.skipped.length ? ` Bỏ qua: ${s.skipped.join(", ")}.` : ""} Số buổi mỗi khóa đặt mặc định 24, sửa lại trong hồ sơ nếu khác.`);
+      const parts = [
+        s.students ? `thêm ${s.students} học viên` : "",
+        s.sessions ? `thêm ${s.sessions} buổi học` : "",
+        s.sessionsUpdated ? `cập nhật ${s.sessionsUpdated} buổi (điểm danh, nội dung, giờ học)` : "",
+        s.payments ? `thêm ${s.payments} khoản đóng tiền` : "",
+      ].filter(Boolean);
+      setImportMsg(`${parts.length ? `Đã ${parts.join(", ")}.` : "Dữ liệu đã khớp với file cũ, không có gì mới."} Đã đối chiếu ${s.students + s.updated} hồ sơ.${s.skipped.length ? ` Bỏ qua: ${s.skipped.join(", ")}.` : ""}`);
       await load();
     } catch (e) {
-      setImportMsg(e instanceof ApiError ? e.message : "Không nhập được dữ liệu.");
+      setImportMsg(e instanceof ApiError ? e.message : "Không cập nhật được dữ liệu.");
+    } finally {
+      setImporting(false);
     }
   }
 
@@ -282,7 +294,7 @@ function Console({ token, demo, onLogout }: { token: string | null; demo: boolea
             ) : tab === "leads" ? (
               <LeadsTable leads={leads} onOpen={setOpenId} query={query} setQuery={setQuery} />
             ) : tab === "students" ? (
-              <StudentsPanel crm={crm} onOpen={setOpenStudent} onNew={() => setOpenStudent("new")} onImport={importLegacy} demo={demo} />
+              <StudentsPanel crm={crm} onOpen={setOpenStudent} onNew={() => setOpenStudent("new")} onImport={importLegacy} importing={importing} demo={demo} />
             ) : tab === "schedule" ? (
               <SchedulePanel crm={crm} api={api} demo={demo} mutate={mutate} onOpenSession={setOpenSession} onOpenStudent={setOpenStudent} />
             ) : tab === "finance" ? (
