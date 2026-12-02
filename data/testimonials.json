@@ -1,1 +1,26 @@
-[]
+[
+  {
+    "video": "hoc-vien-01.mp4",
+    "poster": "results/hoc-vien-01.jpg"
+  },
+  {
+    "video": "hoc-vien-02.mp4",
+    "poster": "results/hoc-vien-02.jpg"
+  },
+  {
+    "video": "hoc-vien-03.mp4",
+    "poster": "results/hoc-vien-03.jpg"
+  },
+  {
+    "video": "hoc-vien-04.mp4",
+    "poster": "results/hoc-vien-04.jpg"
+  },
+  {
+    "video": "hoc-vien-05.mp4",
+    "poster": "results/hoc-vien-05.jpg"
+  },
+  {
+    "video": "hoc-vien-06.mp4",
+    "poster": "results/hoc-vien-06.jpg"
+  }
+]

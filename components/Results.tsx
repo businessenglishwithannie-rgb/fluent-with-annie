@@ -91,7 +91,7 @@ export default function Results() {
             Kết quả của học viên
           </h2>
           <p className="lead md:col-span-5">
-            Học viên của Annie tự kể về công việc của họ trước và sau khóa học: cuộc họp, buổi phỏng vấn, email với đối tác.
+            Video do chính học viên của Annie quay. Bấm vào để nghe các bạn nói.
           </p>
         </div>
         <ResultsCarousel items={items} />
