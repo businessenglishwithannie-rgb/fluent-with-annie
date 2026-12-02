@@ -1,26 +1,38 @@
 [
   {
     "video": "hoc-vien-01.mp4",
-    "poster": "results/hoc-vien-01.jpg"
+    "poster": "results/hoc-vien-01.jpg",
+    "name": "Hải Anh",
+    "role": "Marketing, Ngân hàng"
   },
   {
     "video": "hoc-vien-02.mp4",
-    "poster": "results/hoc-vien-02.jpg"
+    "poster": "results/hoc-vien-02.jpg",
+    "name": "Hải Anh",
+    "role": "Marketing, Ngân hàng"
   },
   {
     "video": "hoc-vien-03.mp4",
-    "poster": "results/hoc-vien-03.jpg"
+    "poster": "results/hoc-vien-03.jpg",
+    "name": "Anh Trung",
+    "role": "IT"
   },
   {
     "video": "hoc-vien-04.mp4",
-    "poster": "results/hoc-vien-04.jpg"
+    "poster": "results/hoc-vien-04.jpg",
+    "name": "Anh Trung",
+    "role": "IT"
   },
   {
     "video": "hoc-vien-05.mp4",
-    "poster": "results/hoc-vien-05.jpg"
+    "poster": "results/hoc-vien-05.jpg",
+    "name": "Ngọc Anh",
+    "role": "Sinh viên"
   },
   {
     "video": "hoc-vien-06.mp4",
-    "poster": "results/hoc-vien-06.jpg"
+    "poster": "results/hoc-vien-06.jpg",
+    "name": "Anh Tuấn",
+    "role": "IT"
   }
 ]
