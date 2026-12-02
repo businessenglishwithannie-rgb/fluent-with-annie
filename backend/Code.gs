@@ -1460,7 +1460,8 @@ function updateMeetOnEvents_(st) {
     if (sess.studentId !== st.studentId || !sess.calendarEventId || sess.status !== 'SCHEDULED') return;
     if (!(sess.start instanceof Date) || sess.start.getTime() < now) return;
     try {
-      Calendar.Events.patch({ location: st.meetLink, description: sessionDescription_(st, sess) }, 'primary', stripCalId_(sess.calendarEventId), { sendUpdates: 'none' });
+      // Bỏ phòng Meet tự tạo trước đó (nếu có) để chỉ còn link riêng của học viên
+      Calendar.Events.patch({ location: st.meetLink, description: sessionDescription_(st, sess), conferenceData: null }, 'primary', stripCalId_(sess.calendarEventId), { sendUpdates: 'none', conferenceDataVersion: 1 });
       n++;
     } catch (err) {
       logError_('updateMeetOnEvents', err);
