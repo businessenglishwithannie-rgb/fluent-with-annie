@@ -170,15 +170,23 @@ export default function TrialForm({ contactImage, avatar }: Props) {
             </p>
           )}
           {contactImage && (
-            <div className="relative mt-10 hidden items-end gap-4 lg:mt-auto lg:flex">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={contactImage} alt="Coach Annie" width={798} height={900} loading="lazy" decoding="async" className="-mb-12 w-56 xl:w-64" />
-              <p className="mb-10 whitespace-nowrap rounded-2xl bg-cream px-4 py-3 text-sm font-semibold leading-snug text-wine-deep shadow-[0_12px_30px_-12px_rgb(0_0_0/0.4)]">
-                Annie sẽ gọi để
-                <br />
-                chốt lịch với bạn
-              </p>
-            </div>
+            <figure className="relative mt-10 hidden lg:mt-auto lg:block">
+              <div className="overflow-hidden rounded-[1.75rem] border-[5px] border-white/25 shadow-[0_30px_60px_-30px_rgb(0_0_0/0.6)]">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={contactImage} alt="Coach Annie" width={720} height={900} loading="lazy" decoding="async" className="aspect-[4/5] w-full object-cover object-top" />
+              </div>
+              <figcaption className="glass-strong absolute inset-x-4 bottom-4 flex items-center gap-3 rounded-2xl p-3.5 text-ink">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-wine text-white" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 20 20">
+                    <path d="M6.6 3.5 8.4 7a1 1 0 0 1-.2 1.2L7 9.3a10 10 0 0 0 3.7 3.7l1.1-1.2a1 1 0 0 1 1.2-.2l3.5 1.8a1 1 0 0 1 .5 1.1l-.5 2.1a1.5 1.5 0 0 1-1.6 1.1C8.4 17.2 2.8 11.6 2.4 5.1A1.5 1.5 0 0 1 3.5 3.5l2.1-.5a1 1 0 0 1 1 .5Z" fill="currentColor" />
+                  </svg>
+                </span>
+                <span className="leading-snug">
+                  <span className="block text-[0.9375rem] font-bold">Annie sẽ gọi để chốt lịch với bạn</span>
+                  <span className="block text-sm text-ink-soft">Qua điện thoại hoặc Zalo</span>
+                </span>
+              </figcaption>
+            </figure>
           )}
           {avatar && (
             <div className="mt-8 flex items-center gap-3 lg:hidden">
