@@ -640,6 +640,7 @@ export function StudentDrawer({ student, crm, api, demo, mutate, onClose, onOpen
                           </span>
                           <span className="mt-0.5 block truncate text-sm text-ink-soft">{s.topic || (s.status === "SCHEDULED" ? "Chưa ghi chủ đề" : "")}</span>
                           {s.homework && <span className="mt-0.5 block truncate text-xs text-ink-soft">Bài tập: {s.homework}</span>}
+                          {s.meetLog && <span className="mt-0.5 block truncate text-xs font-medium text-emerald-800">{s.meetLog}</span>}
                         </button>
                       </div>
                       {s.status === "SCHEDULED" && s.start.slice(0, 10) <= nowVn().slice(0, 10) && (
@@ -1022,6 +1023,7 @@ export function SessionDialog({ session, crm, api, demo, mutate, onClose }: { se
             ))}
           </div>
           <p className="mt-2 text-xs text-ink-soft">Vắng không phép vẫn tính là đã dùng 1 buổi. Vắng có phép và buổi hủy không tính.</p>
+          {session.meetLog && <p className="mt-2 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900">Tự điểm danh từ Google Meet: {session.meetLog}</p>}
         </fieldset>
         <div className="grid gap-3 sm:grid-cols-[1fr_9rem]">
           <Field label="Thời gian (giờ Việt Nam)">
@@ -1298,6 +1300,7 @@ function CalendarLink({ crm, api, demo, mutate }: { crm: Crm; api: Api; demo: bo
         <p className="mt-1 text-sm leading-relaxed text-ink-soft">
           {digest?.calendarSync ? "Đang bật. " : ""}Annie thêm, dời hoặc xóa buổi học ngay trên Google Calendar thì trang này tự cập nhật sau vài giây. Buổi mới được gắn đúng học viên nhờ link Meet riêng hoặc họ tên trong tiêu đề sự kiện.
           {digest?.lastCalendarSync ? ` Lần đồng bộ gần nhất: ${timeLabel(digest.lastCalendarSync)} ${dayLabel(digest.lastCalendarSync.slice(0, 10))}.` : ""}
+          {digest?.lastMeetSync ? ` Điểm danh tự động từ Google Meet: lần gần nhất ${timeLabel(digest.lastMeetSync)} ${dayLabel(digest.lastMeetSync.slice(0, 10))}.` : ""}
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
           <button type="button" onClick={() => setSync(!digest?.calendarSync)} disabled={!!busy || demo || !digest} className={`btn min-h-10 px-4 text-sm ${digest?.calendarSync ? "btn-ghost" : "btn-primary"}`}>
