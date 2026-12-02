@@ -385,6 +385,7 @@ export function StudentsPanel({ crm, api, mutate, onOpen, onOpenSession, onNew, 
                   <Badge className="bg-emerald-100 text-emerald-900">Đã đóng đủ</Badge>
                 )}
                 {st.overdue.length > 0 && <Badge className="bg-amber-100 text-amber-900">{st.overdue.length} buổi chưa điểm danh</Badge>}
+                {!s.email && s.status === "ACTIVE" && <Badge className="bg-zinc-100 text-zinc-600">Chưa có email</Badge>}
               </span>
               <span className="mt-3 text-sm text-ink-soft">{st.next ? <>Buổi tới: <b className="text-ink">{sessionLabel(st.next.start)}</b></> : s.schedule ? `Lịch: ${s.schedule}` : "Chưa có lịch học"}</span>
             </button>
@@ -774,7 +775,7 @@ function StudentForm({ student, api, demo, mutate, setMsg, onCreated }: { studen
         <Field label="Số điện thoại/Zalo">
           <input type="tel" value={f.phone} onChange={set("phone")} className="field" />
         </Field>
-        <Field label="Email" hint="Dùng để gửi lời mời lịch học nếu Annie chọn.">
+        <Field label="Email" hint="Dùng để gửi email nhắc học trước 30 phút, kèm link Meet.">
           <input type="email" value={f.email} onChange={set("email")} className="field" />
         </Field>
         <Field label="Nghề nghiệp/Chức vụ">
@@ -1230,6 +1231,13 @@ function CalendarLink({ crm, api, demo, mutate }: { crm: Crm; api: Api; demo: bo
       mutate((c) => ({ ...c, digest: r.digest }));
       return on ? `Đã bật. Mỗi sáng ${r.digest.hour} giờ, email lịch dạy gửi tới ${r.digest.email}.` : "Đã tắt email lịch dạy mỗi sáng.";
     });
+  const setReminders = (on: boolean) =>
+    run("remind", async () => {
+      const r = await api<{ digest: NonNullable<Crm["digest"]> }>("adminDigest", { studentReminders: on });
+      mutate((c) => ({ ...c, digest: r.digest }));
+      return on ? `Đã bật. Học viên có email sẽ nhận email nhắc khoảng ${r.digest.reminderMinutes || 30} phút trước mỗi buổi.` : "Đã tắt email nhắc học viên.";
+    });
+  const noEmail = crm.students.filter((s) => s.status === "ACTIVE" && !s.email);
   const test = () =>
     run("test", async () => {
       await api("adminDigest", { test: true });
@@ -1272,6 +1280,22 @@ function CalendarLink({ crm, api, demo, mutate }: { crm: Crm; api: Api; demo: bo
           </div>
         </div>
       </div>
+      <div className="mt-4 border-t border-rose-line/70 pt-4">
+        <h3 className="font-bold">Email nhắc học viên trước {digest?.reminderMinutes || 30} phút</h3>
+        <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+          {digest?.studentReminders ? "Đang bật. " : ""}Học viên nhận email gồm giờ học, buổi thứ mấy, chủ đề, bài tập buổi trước và nút vào phòng Google Meet riêng.
+          {noEmail.length > 0 && (
+            <>
+              {" "}
+              <b className="text-[#b4320c]">{noEmail.length} học viên đang học chưa có email</b> nên chưa nhận được: {noEmail.map((s) => s.name).join(", ")}.
+            </>
+          )}
+        </p>
+        <button type="button" onClick={() => setReminders(!digest?.studentReminders)} disabled={!!busy || demo || !digest} className={`btn mt-3 min-h-10 px-4 text-sm ${digest?.studentReminders ? "btn-ghost" : "btn-primary"}`}>
+          {busy === "remind" ? "Đang lưu…" : digest?.studentReminders ? "Tắt email nhắc học viên" : "Bật email nhắc học viên"}
+        </button>
+      </div>
+
       {msg && (
         <div className="mt-4">
           <Notice msg={msg} />

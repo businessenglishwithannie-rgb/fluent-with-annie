@@ -149,7 +149,7 @@ function demoPay(i: number, st: Student, offset: number, amount: number, method 
 }
 
 export const demoCrm: Crm = {
-  digest: { on: true, hour: 6, email: "annie@example.com" },
+  digest: { on: true, hour: 6, email: "annie@example.com", studentReminders: true, reminderMinutes: 30 },
   students: demoStudentsList,
   sessions: [
     ...demoSessionsFor(demoStudentsList[0], -40, 24, 0),

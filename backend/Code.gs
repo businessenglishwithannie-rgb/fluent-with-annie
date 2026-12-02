@@ -970,6 +970,7 @@ const TABLES = {
       ['calendarEventId', 'Calendar Event ID'],
       ['createdAt', 'Tạo lúc'],
       ['updatedAt', 'Cập nhật lúc'],
+      ['remindedAt', 'Đã gửi email nhắc'],
     ],
   },
   payments: {
@@ -1799,8 +1800,102 @@ function syncCalendar() {
 /* ---------- Email lịch dạy mỗi sáng ---------- */
 
 function digestStatus_() {
-  const on = ScriptApp.getProjectTriggers().some(function (tr) { return tr.getHandlerFunction() === 'sendDailyDigest'; });
-  return { on: on, hour: DIGEST_HOUR, email: prop_('NOTIFY_EMAIL') || CONFIG.DEFAULT_NOTIFY_EMAIL };
+  const fns = ScriptApp.getProjectTriggers().map(function (tr) { return tr.getHandlerFunction(); });
+  return {
+    on: fns.indexOf('sendDailyDigest') >= 0,
+    hour: DIGEST_HOUR,
+    email: prop_('NOTIFY_EMAIL') || CONFIG.DEFAULT_NOTIFY_EMAIL,
+    studentReminders: fns.indexOf('sendStudentReminders') >= 0,
+    reminderMinutes: REMINDER_MINUTES,
+  };
+}
+
+/* ---------- Email nhắc học viên trước buổi học ---------- */
+
+const REMINDER_MINUTES = 30;
+
+function setStudentReminders_(on) {
+  ScriptApp.getProjectTriggers().forEach(function (tr) {
+    if (tr.getHandlerFunction() === 'sendStudentReminders') ScriptApp.deleteTrigger(tr);
+  });
+  if (on) ScriptApp.newTrigger('sendStudentReminders').timeBased().everyMinutes(5).create();
+  return digestStatus_();
+}
+
+function enableStudentReminders() {
+  setStudentReminders_(true);
+  uiAlert_('Đã bật. Học viên có email sẽ nhận email nhắc khoảng ' + REMINDER_MINUTES + ' phút trước mỗi buổi học.');
+}
+
+/** Chạy mỗi 5 phút: gửi email cho học viên có buổi học bắt đầu trong khoảng 35 phút tới. */
+function sendStudentReminders() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return;
+  try {
+    const now = Date.now();
+    const t = tableRead_('sessions');
+    const due = t.rows.filter(function (r) {
+      if (r.status !== 'SCHEDULED' || r.remindedAt || !(r.start instanceof Date)) return false;
+      const mins = (r.start.getTime() - now) / 60000;
+      return mins > 0 && mins <= REMINDER_MINUTES + 5;
+    });
+    if (!due.length) return;
+    const students = {};
+    tableRead_('students').rows.forEach(function (r) { students[r.studentId] = r; });
+    const counted = {};
+    t.rows
+      .filter(function (r) { return r.status !== 'CANCELLED' && r.start instanceof Date; })
+      .sort(function (a, b) { return a.start - b.start; })
+      .forEach(function (r) { counted[r.studentId] = (counted[r.studentId] || 0) + 1; r._no = counted[r.studentId]; });
+
+    due.forEach(function (sess) {
+      const st = students[sess.studentId];
+      let note = 'Không có email';
+      try {
+        if (st && st.email && MailApp.getRemainingDailyQuota() > 0) {
+          const prev = t.rows
+            .filter(function (r) { return r.studentId === sess.studentId && r.start instanceof Date && r.start < sess.start && r.homework; })
+            .sort(function (a, b) { return b.start - a.start; })[0];
+          MailApp.sendEmail({ to: st.email, subject: reminderSubject_(sess), htmlBody: reminderHtml_(st, sess, prev), name: 'Coach Annie – ' + CONFIG.BRAND });
+          note = '';
+        }
+      } catch (err) {
+        logError_('studentReminder', err);
+        note = 'Lỗi gửi';
+      }
+      tableUpdate_('sessions', t, sess, { remindedAt: note ? note : new Date() });
+    });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function reminderSubject_(sess) {
+  return 'Nhắc lịch học ' + Utilities.formatDate(sess.start, CONFIG.TZ, 'HH:mm') + ' hôm nay – ' + CONFIG.BRAND;
+}
+
+function reminderHtml_(st, sess, prev) {
+  const tz = CONFIG.TZ;
+  const DOW = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+  const end = new Date(sess.start.getTime() + (Number(sess.duration) || 60) * 60000);
+  const when = DOW[Number(Utilities.formatDate(sess.start, tz, 'u')) % 7] + ' ' + Utilities.formatDate(sess.start, tz, 'dd/MM') + ', ' +
+    Utilities.formatDate(sess.start, tz, 'HH:mm') + '–' + Utilities.formatDate(end, tz, 'HH:mm');
+  const li = function (k, v) { return '<li style="margin:4px 0"><b>' + k + ':</b> ' + v + '</li>'; };
+  const meet = st.meetLink
+    ? '<p style="margin:20px 0"><a href="' + esc_(st.meetLink) + '" style="background:#9F1239;color:#fff;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:bold">Vào phòng học Google Meet</a></p>' +
+      '<p style="margin:0;color:#5e5254;font-size:13px">Link cố định của bạn, dùng cho mọi buổi: <a href="' + esc_(st.meetLink) + '" style="color:#9F1239">' + esc_(st.meetLink.replace(/^https:\/\//, '')) + '</a></p>'
+    : '';
+  const zalo = prop_('ZALO_PHONE');
+  const body =
+    '<p>Annie nhắc bạn buổi học sắp bắt đầu:</p><ul style="padding-left:20px;margin:0">' +
+    li('Thời gian', esc_(when)) +
+    li('Buổi', sess._no + '/' + (st.totalSessions || '?') + (st.course ? ' – ' + esc_(st.course) : '')) +
+    (sess.topic ? li('Chủ đề', esc_(sess.topic)) : '') +
+    '</ul>' + meet +
+    (prev ? '<p style="margin-top:20px"><b>Bài tập buổi trước:</b> ' + esc_(prev.homework) + '</p>' : '') +
+    '<p style="margin-top:20px">Nếu cần đổi lịch, bạn nhắn Annie' + (zalo ? ' qua Zalo <a href="https://zalo.me/' + esc_(zalo) + '" style="color:#9F1239">' + esc_(zalo) + '</a>' : '') + ' trước giờ học nhé.</p>' +
+    '<p>Hẹn gặp bạn trong lớp!</p>';
+  return emailShell_('Chào ' + esc_(st.name) + ',', body);
 }
 
 function setDigest_(on) {
@@ -1812,6 +1907,7 @@ function setDigest_(on) {
 }
 
 function adminDigest_(body) {
+  if (body.studentReminders !== undefined) return { ok: true, digest: setStudentReminders_(!!body.studentReminders) };
   if (body.test) {
     sendDailyDigest();
     return { ok: true, digest: digestStatus_(), sent: true };
@@ -1933,6 +2029,7 @@ function onOpen() {
     .addItem('6. Bật email lịch dạy mỗi sáng', 'enableDailyDigest')
     .addItem('7. Gửi thử email lịch dạy hôm nay', 'sendDailyDigest')
     .addItem('8. Cập nhật link Meet lên Google Calendar', 'refreshMeetLinks')
+    .addItem('9. Bật email nhắc học viên trước 30 phút', 'enableStudentReminders')
     .addToUi();
 }
 

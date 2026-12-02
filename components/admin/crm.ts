@@ -53,7 +53,7 @@ export type Payment = {
   createdAt: string;
 };
 
-export type Digest = { on: boolean; hour: number; email: string };
+export type Digest = { on: boolean; hour: number; email: string; studentReminders?: boolean; reminderMinutes?: number };
 export type Crm = { students: Student[]; sessions: Session[]; payments: Payment[]; digest?: Digest };
 
 export const STUDENT_STATUSES = ["ACTIVE", "PENDING", "PAUSED", "COMPLETED", "DROPPED"] as const;
