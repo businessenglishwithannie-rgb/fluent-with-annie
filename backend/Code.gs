@@ -116,6 +116,24 @@ function doPost(e) {
         return json_({ ok: true, settings: getSettings_() });
       case 'adminSettingsSet':
         return json_(setSettings_(body.settings || {}));
+      case 'adminCrm':
+        return json_(adminCrm_());
+      case 'adminStudentSave':
+        return json_(adminStudentSave_(body));
+      case 'adminConvertLead':
+        return json_(adminConvertLead_(body));
+      case 'adminSessionSave':
+        return json_(adminSessionSave_(body));
+      case 'adminSessionDelete':
+        return json_(adminSessionDelete_(body));
+      case 'adminGenerateSessions':
+        return json_(adminGenerateSessions_(body));
+      case 'adminPaymentSave':
+        return json_(adminPaymentSave_(body));
+      case 'adminPaymentDelete':
+        return json_(adminPaymentDelete_(body));
+      case 'adminImportLegacy':
+        return json_(adminImportLegacy_(body));
       case 'adminChangePassword':
         return json_(changePassword_(body));
       default:
@@ -891,6 +909,755 @@ function logError_(where, err) {
   }
 }
 
+/* ============================== CRM HỌC VIÊN ============================== */
+/*
+ * 3 tab trong Google Sheet:
+ *  - "Học viên": hồ sơ, khóa học, học phí khóa, lịch học cố định
+ *  - "Buổi học": từng buổi, điểm danh, nội dung, bài tập, nhận xét
+ *  - "Thanh toán": từng lần đóng học phí
+ * Số buổi đã học, còn lại, đã đóng, còn nợ đều được tính từ 2 tab sau, không nhập tay.
+ */
+
+const LEGACY_SPREADSHEET_ID = '1d-Vj3h0PORQwgCpg8_aRPcbGxMrUa1PQBuuldhhq8FA';
+const STUDENT_STATUSES = ['ACTIVE', 'PENDING', 'PAUSED', 'COMPLETED', 'DROPPED'];
+const SESSION_STATUSES = ['SCHEDULED', 'PRESENT', 'EXCUSED', 'ABSENT', 'CANCELLED'];
+
+const TABLES = {
+  students: {
+    sheet: 'Học viên',
+    cols: [
+      ['studentId', 'Mã học viên'],
+      ['name', 'Họ và tên'],
+      ['phone', 'Số điện thoại'],
+      ['email', 'Email'],
+      ['job', 'Nghề nghiệp'],
+      ['course', 'Khóa học'],
+      ['status', 'Trạng thái'],
+      ['totalSessions', 'Số buổi khóa'],
+      ['fee', 'Học phí khóa (VNĐ)'],
+      ['startDate', 'Ngày bắt đầu'],
+      ['endDate', 'Ngày kết thúc dự kiến'],
+      ['schedule', 'Lịch học cố định'],
+      ['duration', 'Thời lượng buổi (phút)'],
+      ['meetLink', 'Link Google Meet'],
+      ['goal', 'Mục tiêu'],
+      ['notes', 'Ghi chú giáo viên'],
+      ['leadId', 'Lead ID'],
+      ['source', 'Nguồn'],
+      ['legacyKey', 'Nhập từ'],
+      ['createdAt', 'Tạo lúc'],
+      ['updatedAt', 'Cập nhật lúc'],
+    ],
+  },
+  sessions: {
+    sheet: 'Buổi học',
+    cols: [
+      ['sessionId', 'Mã buổi'],
+      ['studentId', 'Mã học viên'],
+      ['studentName', 'Học viên'],
+      ['start', 'Thời gian'],
+      ['duration', 'Thời lượng (phút)'],
+      ['status', 'Điểm danh'],
+      ['topic', 'Chủ đề / kỹ năng'],
+      ['content', 'Nội dung đã học'],
+      ['homework', 'Bài tập về nhà'],
+      ['feedback', 'Nhận xét'],
+      ['makeup', 'Buổi học bù'],
+      ['calendarEventId', 'Calendar Event ID'],
+      ['createdAt', 'Tạo lúc'],
+      ['updatedAt', 'Cập nhật lúc'],
+    ],
+  },
+  payments: {
+    sheet: 'Thanh toán',
+    cols: [
+      ['paymentId', 'Mã thanh toán'],
+      ['studentId', 'Mã học viên'],
+      ['studentName', 'Học viên'],
+      ['date', 'Ngày đóng'],
+      ['amount', 'Số tiền (VNĐ)'],
+      ['method', 'Hình thức'],
+      ['reference', 'Mã giao dịch'],
+      ['note', 'Ghi chú'],
+      ['createdAt', 'Tạo lúc'],
+    ],
+  },
+};
+
+/* ---------- Bảng dữ liệu chung ---------- */
+
+function tableSheet_(name) {
+  const t = TABLES[name];
+  const ss = spreadsheet_();
+  let sh = ss.getSheetByName(t.sheet);
+  if (!sh) sh = ss.insertSheet(t.sheet);
+  const lastCol = Math.max(sh.getLastColumn(), 1);
+  const header = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
+  const missing = t.cols.map(function (c) { return c[1]; }).filter(function (l) { return header.indexOf(l) === -1; });
+  if (missing.length) {
+    const startCol = header.filter(String).length ? sh.getLastColumn() + 1 : 1;
+    sh.getRange(1, startCol, 1, missing.length).setValues([missing]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function tableIndex_(name, sh) {
+  const header = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+  const idx = {};
+  TABLES[name].cols.forEach(function (c) { idx[c[0]] = header.indexOf(c[1]); });
+  return { idx: idx, width: header.length };
+}
+
+function tableRead_(name) {
+  const sh = tableSheet_(name);
+  const last = sh.getLastRow();
+  const h = tableIndex_(name, sh);
+  const rows = last < 2 ? [] : sh.getRange(2, 1, last - 1, h.width).getValues();
+  const idKey = TABLES[name].cols[0][0];
+  const out = [];
+  rows.forEach(function (row, i) {
+    const o = { _row: i + 2 };
+    TABLES[name].cols.forEach(function (c) {
+      const j = h.idx[c[0]];
+      o[c[0]] = j >= 0 ? row[j] : '';
+    });
+    if (o.phone !== undefined) {
+      o.phone = String(o.phone || '').replace(/^'/, '');
+      if (/^\d{9,10}$/.test(o.phone) && o.phone[0] !== '0') o.phone = '0' + o.phone;
+    }
+    if (o[idKey]) out.push(o);
+  });
+  return { sheet: sh, h: h, rows: out };
+}
+
+function tableAppend_(name, t, rec) {
+  const row = new Array(t.h.width).fill('');
+  TABLES[name].cols.forEach(function (c) {
+    const j = t.h.idx[c[0]];
+    if (j >= 0) row[j] = toCell_(c[0], rec[c[0]]);
+  });
+  t.sheet.appendRow(row);
+  const saved = Object.assign({ _row: t.sheet.getLastRow() }, rec);
+  t.rows.push(saved);
+  return saved;
+}
+
+function tableUpdate_(name, t, rec, changes) {
+  Object.keys(changes).forEach(function (k) {
+    const j = t.h.idx[k];
+    if (j >= 0) t.sheet.getRange(rec._row, j + 1).setValue(toCell_(k, changes[k]));
+  });
+  Object.assign(rec, changes);
+  return rec;
+}
+
+function tableDelete_(t, rec) {
+  t.sheet.deleteRow(rec._row);
+  t.rows = t.rows.filter(function (r) { return r !== rec; });
+  t.rows.forEach(function (r) { if (r._row > rec._row) r._row--; });
+}
+
+function publicRow_(name, r) {
+  const o = {};
+  TABLES[name].cols.forEach(function (c) {
+    const v = r[c[0]];
+    if (v instanceof Date) o[c[0]] = Utilities.formatDate(v, CONFIG.TZ, "yyyy-MM-dd'T'HH:mm:ss");
+    else if (typeof v === 'number' || typeof v === 'boolean') o[c[0]] = v;
+    else o[c[0]] = v === undefined || v === null ? '' : String(v);
+  });
+  return o;
+}
+
+function nextSeq_(prop, prefix, pad) {
+  const props = PropertiesService.getScriptProperties();
+  const n = Number(props.getProperty(prop) || 0) + 1;
+  props.setProperty(prop, String(n));
+  return prefix + ('0000000' + n).slice(-pad);
+}
+
+function withLock_(fn) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    return fn();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function num_(v, min, max, dflt) {
+  if (v === undefined || v === null || String(v).trim() === '') return dflt;
+  const digits = String(v).replace(/[^\d]/g, ''); // VNĐ không có số lẻ: "6.400.000", "6,400,000" đều là 6400000
+  if (!digits) return dflt;
+  const n = Number(digits);
+  if (!isFinite(n)) return dflt;
+  return Math.min(Math.max(Math.round(n), min), max);
+}
+
+/** "2026-12-03" → Date 00:00 giờ VN; "" → "" */
+function parseDay_(s) {
+  s = String(s || '').trim();
+  if (!s) return '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) throw appError_('invalid', 'Ngày không hợp lệ: ' + s);
+  return Utilities.parseDate(s, CONFIG.TZ, 'yyyy-MM-dd');
+}
+
+/**
+ * Đọc lịch học cố định dạng chữ: "T3 20:30; T5 21:30; T7 08:00", "T2, T4, T7 19:00", "T4, T6 lúc 20:00", "CN 9h".
+ * Trả về [{dow: 0-6 (CN=0), time: "HH:mm"}]
+ */
+function parseSchedule_(text) {
+  const out = [];
+  String(text || '')
+    .split(/[;\n|]+/)
+    .forEach(function (part) {
+      const tm = part.match(/(\d{1,2})\s*(?:[:hg]\s*(\d{2})?)/i);
+      if (!tm) return;
+      const time = ('0' + tm[1]).slice(-2) + ':' + (tm[2] || '00');
+      const days = [];
+      const re = /\b(?:T|Thứ\s*)([2-7])\b|\b(CN|Chủ\s*nhật)\b/gi;
+      let m;
+      while ((m = re.exec(part))) days.push(m[1] ? Number(m[1]) - 1 : 0);
+      days.forEach(function (d) {
+        if (!out.some(function (o) { return o.dow === d && o.time === time; })) out.push({ dow: d, time: time });
+      });
+    });
+  return out.sort(function (a, b) { return ((a.dow + 6) % 7) - ((b.dow + 6) % 7) || a.time.localeCompare(b.time); });
+}
+
+/* ---------- Đọc toàn bộ CRM ---------- */
+
+function adminCrm_() {
+  return {
+    ok: true,
+    students: tableRead_('students').rows.map(function (r) { return publicRow_('students', r); }),
+    sessions: tableRead_('sessions').rows.map(function (r) { return publicRow_('sessions', r); }),
+    payments: tableRead_('payments').rows.map(function (r) { return publicRow_('payments', r); }),
+  };
+}
+
+/* ---------- Học viên ---------- */
+
+function cleanStudent_(s, isNew) {
+  const out = {};
+  if (s.name !== undefined || isNew) {
+    out.name = clean_(s.name, 80);
+    if (out.name.length < 2) throw appError_('invalid', 'Thiếu họ tên học viên.');
+  }
+  if (s.phone !== undefined) {
+    const p = String(s.phone || '').trim();
+    out.phone = p ? normalizePhone_(p) : '';
+    if (p && !out.phone) throw appError_('invalid', 'Số điện thoại không hợp lệ.');
+  }
+  if (s.email !== undefined) {
+    out.email = clean_(s.email, 120).toLowerCase();
+    if (out.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(out.email)) throw appError_('invalid', 'Email không hợp lệ.');
+  }
+  ['job', 'course', 'goal', 'source'].forEach(function (k) { if (s[k] !== undefined) out[k] = clean_(s[k], 120); });
+  if (s.notes !== undefined) out.notes = clean_(s.notes, 3000);
+  if (s.schedule !== undefined) out.schedule = clean_(s.schedule, 200);
+  if (s.meetLink !== undefined) {
+    out.meetLink = clean_(s.meetLink, 200);
+    if (out.meetLink && !/^https:\/\//.test(out.meetLink)) throw appError_('invalid', 'Link Meet phải bắt đầu bằng https://');
+  }
+  if (s.status !== undefined || isNew) {
+    out.status = s.status || 'ACTIVE';
+    if (STUDENT_STATUSES.indexOf(out.status) === -1) throw appError_('invalid', 'Trạng thái học viên không hợp lệ.');
+  }
+  if (s.totalSessions !== undefined || isNew) out.totalSessions = num_(s.totalSessions, 0, 500, 24);
+  if (s.fee !== undefined || isNew) out.fee = num_(s.fee, 0, 1e10, 0);
+  if (s.duration !== undefined || isNew) out.duration = num_(s.duration, 15, 240, 60);
+  if (s.startDate !== undefined) out.startDate = parseDay_(s.startDate);
+  if (s.endDate !== undefined) out.endDate = parseDay_(s.endDate);
+  return out;
+}
+
+function adminStudentSave_(body) {
+  const s = body.student || {};
+  return withLock_(function () {
+    const t = tableRead_('students');
+    const now = new Date();
+    if (s.studentId) {
+      const rec = t.rows.filter(function (r) { return r.studentId === s.studentId; })[0];
+      if (!rec) throw appError_('not_found', 'Không tìm thấy học viên ' + s.studentId + '.');
+      const changes = cleanStudent_(s, false);
+      changes.updatedAt = now;
+      tableUpdate_('students', t, rec, changes);
+      if (changes.name) renameInTables_(rec.studentId, changes.name);
+      return { ok: true, student: publicRow_('students', rec) };
+    }
+    const rec = Object.assign(cleanStudent_(s, true), {
+      studentId: nextSeq_('STUDENT_SEQ', 'HV-', 4),
+      createdAt: now,
+      updatedAt: now,
+    });
+    const saved = tableAppend_('students', t, rec);
+    return { ok: true, student: publicRow_('students', saved) };
+  });
+}
+
+function renameInTables_(studentId, name) {
+  ['sessions', 'payments'].forEach(function (n) {
+    const t = tableRead_(n);
+    t.rows.forEach(function (r) { if (r.studentId === studentId && r.studentName !== name) tableUpdate_(n, t, r, { studentName: name }); });
+  });
+}
+
+/** Chuyển khách đăng ký học thử thành học viên. */
+function adminConvertLead_(body) {
+  const leadId = String(body.leadId || '');
+  const sheet = leadsSheet_();
+  const lead = findLead_(sheet, function (l) { return l.leadId === leadId; });
+  if (!lead) throw appError_('not_found', 'Không tìm thấy khách ' + leadId + '.');
+  const existing = tableRead_('students').rows.filter(function (r) { return r.leadId === leadId; })[0];
+  if (existing) throw appError_('exists', 'Khách này đã là học viên ' + existing.studentId + '.');
+
+  const s = Object.assign({ name: lead.name, phone: lead.phone, email: lead.email, job: lead.job, goal: lead.goal, source: lead.source }, body.student || {});
+  const res = adminStudentSave_({ student: s });
+  const student = res.student;
+  withLock_(function () {
+    const t = tableRead_('students');
+    const rec = t.rows.filter(function (r) { return r.studentId === student.studentId; })[0];
+    tableUpdate_('students', t, rec, { leadId: leadId });
+    student.leadId = leadId;
+  });
+
+  let payment = null;
+  if (body.payment && num_(body.payment.amount, 0, 1e10, 0) > 0) {
+    payment = adminPaymentSave_({ payment: Object.assign({ studentId: student.studentId }, body.payment) }).payment;
+  }
+
+  const now = new Date();
+  const savedLead = withLock_(function () {
+    const fresh = findLead_(sheet, function (l) { return l.leadId === leadId; });
+    return updateLead_(sheet, fresh, {
+      status: 'PAID',
+      updatedAt: now,
+      history: appendLine_(fresh.history, stamp_(now) + ' Chuyển thành học viên ' + student.studentId),
+    });
+  });
+  return { ok: true, student: student, payment: payment, lead: publicLead_(savedLead) };
+}
+
+/* ---------- Buổi học ---------- */
+
+function cleanSession_(s, isNew) {
+  const out = {};
+  if (s.start !== undefined || isNew) {
+    const d = parseLocal_(String(s.start || ''));
+    if (!d) throw appError_('invalid', 'Thời gian buổi học không hợp lệ.');
+    out.start = d;
+  }
+  if (s.duration !== undefined || isNew) out.duration = num_(s.duration, 15, 240, 60);
+  if (s.status !== undefined || isNew) {
+    out.status = s.status || 'SCHEDULED';
+    if (SESSION_STATUSES.indexOf(out.status) === -1) throw appError_('invalid', 'Trạng thái điểm danh không hợp lệ.');
+  }
+  if (s.topic !== undefined) out.topic = clean_(s.topic, 200);
+  ['content', 'homework', 'feedback'].forEach(function (k) { if (s[k] !== undefined) out[k] = clean_(s[k], 3000); });
+  if (s.makeup !== undefined) out.makeup = s.makeup ? 'Có' : '';
+  return out;
+}
+
+function studentById_(id) {
+  const st = tableRead_('students').rows.filter(function (r) { return r.studentId === id; })[0];
+  if (!st) throw appError_('not_found', 'Không tìm thấy học viên ' + id + '.');
+  return st;
+}
+
+function adminSessionSave_(body) {
+  const s = body.session || {};
+  return withLock_(function () {
+    const t = tableRead_('sessions');
+    const now = new Date();
+    if (s.sessionId) {
+      const rec = t.rows.filter(function (r) { return r.sessionId === s.sessionId; })[0];
+      if (!rec) throw appError_('not_found', 'Không tìm thấy buổi học.');
+      const changes = cleanSession_(s, false);
+      changes.updatedAt = now;
+      const moved = changes.start && (!(rec.start instanceof Date) || changes.start.getTime() !== rec.start.getTime());
+      const resized = changes.duration && changes.duration !== Number(rec.duration);
+      tableUpdate_('sessions', t, rec, changes);
+      if (rec.calendarEventId) {
+        if (rec.status === 'CANCELLED') {
+          deleteCalendarEvent_(rec.calendarEventId);
+          tableUpdate_('sessions', t, rec, { calendarEventId: '' });
+        } else if (moved || resized) {
+          moveCalendarEvent_(rec);
+        }
+      }
+      return { ok: true, session: publicRow_('sessions', rec) };
+    }
+    const st = studentById_(String(s.studentId || ''));
+    const rec = Object.assign(cleanSession_(s, true), {
+      sessionId: nextSeq_('SESSION_SEQ', 'B-', 6),
+      studentId: st.studentId,
+      studentName: st.name,
+      createdAt: now,
+      updatedAt: now,
+    });
+    if (!s.duration) rec.duration = Number(st.duration) || 60;
+    const saved = tableAppend_('sessions', t, rec);
+    if (body.calendar) {
+      try {
+        addSessionToCalendar_(st, saved, !!body.notify);
+        tableUpdate_('sessions', t, saved, { calendarEventId: saved.calendarEventId });
+      } catch (err) {
+        logError_('sessionCalendar', err);
+      }
+    }
+    return { ok: true, session: publicRow_('sessions', saved) };
+  });
+}
+
+function adminSessionDelete_(body) {
+  return withLock_(function () {
+    const t = tableRead_('sessions');
+    const rec = t.rows.filter(function (r) { return r.sessionId === body.sessionId; })[0];
+    if (!rec) throw appError_('not_found', 'Không tìm thấy buổi học.');
+    if (rec.calendarEventId) deleteCalendarEvent_(rec.calendarEventId);
+    tableDelete_(t, rec);
+    return { ok: true };
+  });
+}
+
+/**
+ * Tạo các buổi học còn lại theo lịch cố định.
+ * Số buổi tạo = số buổi khóa − số buổi đã có (không tính buổi đã hủy), hoặc theo "count".
+ */
+function adminGenerateSessions_(body) {
+  return withLock_(function () {
+    const st = studentById_(String(body.studentId || ''));
+    const slots = parseSchedule_(st.schedule);
+    if (!slots.length) throw appError_('invalid', 'Chưa có lịch học cố định hợp lệ (ví dụ: T3 20:30; T5 21:30).');
+    const t = tableRead_('sessions');
+    const mine = t.rows.filter(function (r) { return r.studentId === st.studentId && r.status !== 'CANCELLED'; });
+    const remaining = Math.max(0, Number(st.totalSessions || 0) - mine.length);
+    const count = Math.min(body.count ? num_(body.count, 1, 120, remaining) : remaining, 120);
+    if (!count) return { ok: true, created: [], message: 'Học viên đã đủ số buổi theo khóa.' };
+
+    const taken = {};
+    mine.forEach(function (r) { if (r.start instanceof Date) taken[Utilities.formatDate(r.start, CONFIG.TZ, "yyyy-MM-dd'T'HH:mm")] = true; });
+    const todayStr = Utilities.formatDate(new Date(), CONFIG.TZ, 'yyyy-MM-dd');
+    let fromStr = body.from && /^\d{4}-\d{2}-\d{2}$/.test(body.from) ? body.from : todayStr;
+    const now = new Date();
+    const created = [];
+    let day = Utilities.parseDate(fromStr, CONFIG.TZ, 'yyyy-MM-dd');
+    for (let i = 0; i < 800 && created.length < count; i++) {
+      const dayStr = Utilities.formatDate(day, CONFIG.TZ, 'yyyy-MM-dd');
+      const dow = Number(Utilities.formatDate(day, CONFIG.TZ, 'u')) % 7; // u: 1=Thứ Hai … 7=Chủ nhật
+      slots.forEach(function (slot) {
+        if (slot.dow !== dow || created.length >= count) return;
+        const key = dayStr + 'T' + slot.time;
+        const start = parseLocal_(key);
+        if (taken[key] || start.getTime() < now.getTime()) return;
+        taken[key] = true;
+        created.push(
+          tableAppend_('sessions', t, {
+            sessionId: nextSeq_('SESSION_SEQ', 'B-', 6),
+            studentId: st.studentId,
+            studentName: st.name,
+            start: start,
+            duration: Number(st.duration) || 60,
+            status: 'SCHEDULED',
+            createdAt: now,
+            updatedAt: now,
+          })
+        );
+      });
+      day = new Date(day.getTime() + 24 * 3600 * 1000);
+    }
+
+    let calendarErrors = 0;
+    if (body.calendar) {
+      created.forEach(function (sess) {
+        try {
+          addSessionToCalendar_(st, sess, !!body.notify);
+          tableUpdate_('sessions', t, sess, { calendarEventId: sess.calendarEventId });
+        } catch (err) {
+          calendarErrors++;
+          logError_('generateCalendar', err);
+        }
+      });
+    }
+    return {
+      ok: true,
+      created: created.map(function (r) { return publicRow_('sessions', r); }),
+      student: publicRow_('students', studentById_(st.studentId)),
+      calendarErrors: calendarErrors,
+    };
+  });
+}
+
+/** Thêm 1 buổi vào Google Calendar. Buổi đầu tiên tạo link Meet cố định cho học viên. */
+function addSessionToCalendar_(st, sess, notify) {
+  const end = new Date(sess.start.getTime() + (Number(sess.duration) || 60) * 60000);
+  const summary = 'Học 1-1: ' + st.name + ' (' + CONFIG.BRAND + ')';
+  const description = [
+    'Mã học viên: ' + st.studentId,
+    st.course ? 'Khóa học: ' + st.course : '',
+    st.phone ? 'SĐT: ' + st.phone : '',
+    sess.topic ? 'Chủ đề: ' + sess.topic : '',
+    st.meetLink ? 'Google Meet: ' + st.meetLink : '',
+  ].filter(String).join('\n');
+  const attendees = notify && st.email ? [{ email: st.email, displayName: st.name }] : [];
+
+  if (typeof Calendar !== 'undefined') {
+    const resource = {
+      summary: summary,
+      description: description,
+      start: { dateTime: sess.start.toISOString(), timeZone: CONFIG.TZ },
+      end: { dateTime: end.toISOString(), timeZone: CONFIG.TZ },
+      attendees: attendees,
+      reminders: { useDefault: true },
+    };
+    let opts = { sendUpdates: attendees.length ? 'all' : 'none' };
+    if (st.meetLink) {
+      resource.location = st.meetLink;
+    } else {
+      resource.conferenceData = { createRequest: { requestId: Utilities.getUuid(), conferenceSolutionKey: { type: 'hangoutsMeet' } } };
+      opts.conferenceDataVersion = 1;
+    }
+    const ev = Calendar.Events.insert(resource, 'primary', opts);
+    sess.calendarEventId = ev.id;
+    if (!st.meetLink && ev.hangoutLink) {
+      st.meetLink = ev.hangoutLink;
+      const t = tableRead_('students');
+      const rec = t.rows.filter(function (r) { return r.studentId === st.studentId; })[0];
+      if (rec) tableUpdate_('students', t, rec, { meetLink: ev.hangoutLink, updatedAt: new Date() });
+    }
+    return;
+  }
+  const ev = CalendarApp.getDefaultCalendar().createEvent(summary, sess.start, end, {
+    description: description,
+    location: st.meetLink || '',
+    guests: attendees.length ? st.email : '',
+    sendInvites: attendees.length > 0,
+  });
+  sess.calendarEventId = ev.getId();
+}
+
+function moveCalendarEvent_(sess) {
+  const end = new Date(sess.start.getTime() + (Number(sess.duration) || 60) * 60000);
+  try {
+    if (typeof Calendar !== 'undefined') {
+      Calendar.Events.patch(
+        { start: { dateTime: sess.start.toISOString(), timeZone: CONFIG.TZ }, end: { dateTime: end.toISOString(), timeZone: CONFIG.TZ } },
+        'primary',
+        stripCalId_(sess.calendarEventId),
+        { sendUpdates: 'all' }
+      );
+      return;
+    }
+    const ev = CalendarApp.getDefaultCalendar().getEventById(sess.calendarEventId);
+    if (ev) ev.setTime(sess.start, end);
+  } catch (err) {
+    logError_('moveCalendarEvent', err);
+  }
+}
+
+/* ---------- Thanh toán ---------- */
+
+function adminPaymentSave_(body) {
+  const p = body.payment || {};
+  return withLock_(function () {
+    const t = tableRead_('payments');
+    const now = new Date();
+    const changes = {};
+    if (p.amount !== undefined || !p.paymentId) {
+      changes.amount = num_(p.amount, 0, 1e10, 0);
+      if (!changes.amount) throw appError_('invalid', 'Số tiền phải lớn hơn 0.');
+    }
+    if (p.date !== undefined) changes.date = parseDay_(p.date);
+    ['method', 'reference'].forEach(function (k) { if (p[k] !== undefined) changes[k] = clean_(p[k], 80); });
+    if (p.note !== undefined) changes.note = clean_(p.note, 500);
+    if (p.paymentId) {
+      const rec = t.rows.filter(function (r) { return r.paymentId === p.paymentId; })[0];
+      if (!rec) throw appError_('not_found', 'Không tìm thấy khoản thanh toán.');
+      tableUpdate_('payments', t, rec, changes);
+      return { ok: true, payment: publicRow_('payments', rec) };
+    }
+    const st = studentById_(String(p.studentId || ''));
+    const saved = tableAppend_(
+      'payments',
+      t,
+      Object.assign({ date: changes.date === undefined ? parseDay_(Utilities.formatDate(now, CONFIG.TZ, 'yyyy-MM-dd')) : changes.date }, changes, {
+        paymentId: nextSeq_('PAYMENT_SEQ', 'TT-', 5),
+        studentId: st.studentId,
+        studentName: st.name,
+        createdAt: now,
+      })
+    );
+    return { ok: true, payment: publicRow_('payments', saved) };
+  });
+}
+
+function adminPaymentDelete_(body) {
+  return withLock_(function () {
+    const t = tableRead_('payments');
+    const rec = t.rows.filter(function (r) { return r.paymentId === body.paymentId; })[0];
+    if (!rec) throw appError_('not_found', 'Không tìm thấy khoản thanh toán.');
+    tableDelete_(t, rec);
+    return { ok: true };
+  });
+}
+
+/* ---------- Nhập dữ liệu từ file quản lý học viên cũ ---------- */
+
+function adminImportLegacy_(body) {
+  const id = clean_(body.spreadsheetId, 100) || LEGACY_SPREADSHEET_ID;
+  let src;
+  try {
+    src = SpreadsheetApp.openById(id);
+  } catch (err) {
+    throw appError_('not_found', 'Không mở được file cũ. Kiểm tra tài khoản Google đang chạy hệ thống có quyền xem file này.');
+  }
+  const summary = { students: 0, sessions: 0, payments: 0, skipped: [] };
+  const existing = {};
+  tableRead_('students').rows.forEach(function (r) { if (r.legacyKey) existing[r.legacyKey] = true; });
+
+  src.getSheets().forEach(function (sh) {
+    const values = sh.getDataRange().getDisplayValues();
+    const kv = {};
+    values.slice(0, 25).forEach(function (row) { if (row[0] && kv[row[0].trim()] === undefined) kv[row[0].trim()] = String(row[1] || '').trim(); });
+    const name = kv['Họ và tên'];
+    if (!name) return;
+    const key = id + ':' + sh.getName();
+    if (existing[key]) {
+      summary.skipped.push(name + ' (đã nhập trước đó)');
+      return;
+    }
+
+    const statusMap = { 'đang học': 'ACTIVE', 'sắp học': 'PENDING', 'chưa xác nhận': 'PENDING', 'đang chờ phản hồi': 'PENDING', 'bảo lưu': 'PAUSED', 'hoàn thành': 'COMPLETED', 'đã hoàn thành': 'COMPLETED', 'nghỉ học': 'DROPPED', 'đã nghỉ': 'DROPPED' };
+    const sched = kv['Lịch học cố định'] || '';
+    const student = adminStudentSave_({
+      student: {
+        name: name,
+        phone: normalizePhone_(kv['Số điện thoại'] || '') || '',
+        email: /@/.test(kv['Email'] || '') ? kv['Email'] : '',
+        course: kv['Khóa học'] || '',
+        status: statusMap[(kv['Trạng thái học viên'] || '').toLowerCase()] || 'ACTIVE',
+        totalSessions: 24,
+        fee: moneyOf_(kv['Giá khóa học (VNĐ)']),
+        startDate: dayOf_(kv['Ngày bắt đầu']),
+        endDate: dayOf_(kv['Ngày kết thúc dự kiến']),
+        schedule: sched,
+        duration: 60,
+        source: 'File quản lý cũ',
+      },
+    }).student;
+    withLock_(function () {
+      const t = tableRead_('students');
+      const rec = t.rows.filter(function (r) { return r.studentId === student.studentId; })[0];
+      tableUpdate_('students', t, rec, { legacyKey: key });
+    });
+    summary.students++;
+
+    // Bảng điểm danh
+    const attMap = { 'có mặt': 'PRESENT', 'vắng có phép': 'EXCUSED', 'vắng không phép': 'ABSENT', 'vắng': 'ABSENT', 'hủy': 'CANCELLED', 'nghỉ': 'CANCELLED' };
+    const sh_ = values.findIndex(function (r) { return r[0] === 'Buổi' && r[1] === 'Ngày học'; });
+    if (sh_ >= 0) {
+      for (let i = sh_ + 1; i < values.length; i++) {
+        const r = values[i];
+        if (/LỊCH SỬ|GHI CHÚ/.test(r.join(' '))) break;
+        const day = dayOf_(r[1]);
+        if (!day) continue;
+        const tm = String(r[2] || '').match(/(\d{1,2}):(\d{2})\s*[–-]\s*(\d{1,2}):(\d{2})/);
+        const startTime = tm ? ('0' + tm[1]).slice(-2) + ':' + tm[2] : '00:00';
+        const dur = tm ? (Number(tm[3]) * 60 + Number(tm[4])) - (Number(tm[1]) * 60 + Number(tm[2])) : 60;
+        adminSessionSave_({
+          session: {
+            studentId: student.studentId,
+            start: day + 'T' + startTime,
+            duration: dur > 0 ? dur : 60,
+            status: attMap[String(r[4] || '').trim().toLowerCase()] || 'SCHEDULED',
+            topic: r[3] || '',
+            content: r[5] || '',
+            homework: r[6] || '',
+            feedback: [r[7], r[9]].filter(String).join(' — '),
+            makeup: /^(có|x|yes|1)$/i.test(String(r[8] || '').trim()),
+          },
+        });
+        summary.sessions++;
+      }
+    }
+
+    // Lịch sử đóng học phí
+    const ph = values.findIndex(function (r) { return r[0] === 'Lần đóng' && r[2] && /Số tiền/.test(r[2]); });
+    if (ph >= 0) {
+      for (let i = ph + 1; i < values.length; i++) {
+        const r = values[i];
+        const amount = moneyOf_(r[2]);
+        if (!amount) continue;
+        adminPaymentSave_({
+          payment: {
+            studentId: student.studentId,
+            date: dayOf_(r[1]),
+            amount: amount,
+            method: r[3] || '',
+            reference: r[4] || '',
+            note: r[5] || 'Nhập từ file quản lý cũ',
+          },
+        });
+        summary.payments++;
+      }
+    }
+  });
+  return { ok: true, summary: summary };
+}
+
+/** "3,000,000 ₫" → 3000000 */
+function moneyOf_(s) {
+  const d = String(s || '').replace(/[^\d]/g, '');
+  return d ? Number(d) : 0;
+}
+
+/** "27/10/2026" → "2026-10-27"; ngày không hợp lệ → "" */
+function dayOf_(s) {
+  const m = String(s || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!m || m[3] === '1900') return '';
+  return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+}
+
+function setupCrm_() {
+  const colors = { ACTIVE: '#DCFCE7', PENDING: '#FEF3C7', PAUSED: '#E0E7FF', COMPLETED: '#DBEAFE', DROPPED: '#E5E7EB' };
+  const st = tableSheet_('students');
+  const sess = tableSheet_('sessions');
+  const pay = tableSheet_('payments');
+  [st, sess, pay].forEach(function (sh) { sh.getRange(1, 1, 1, sh.getLastColumn()).setBackground('#9F1239').setFontColor('#ffffff'); });
+  const hs = tableIndex_('students', st);
+  const rows = Math.max(st.getMaxRows() - 1, 1);
+  st.getRange(2, hs.idx.status + 1, rows, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(STUDENT_STATUSES, true).build());
+  st.getRange(2, hs.idx.fee + 1, rows, 1).setNumberFormat('#,##0');
+  st.getRange(2, hs.idx.startDate + 1, rows, 2).setNumberFormat('dd/MM/yyyy');
+  st.getRange(2, hs.idx.phone + 1, rows, 1).setNumberFormat('@');
+  const range = st.getRange(2, hs.idx.status + 1, rows, 1);
+  st.setConditionalFormatRules(Object.keys(colors).map(function (k) {
+    return SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo(k).setBackground(colors[k]).setRanges([range]).build();
+  }));
+  const hx = tableIndex_('sessions', sess);
+  const r2 = Math.max(sess.getMaxRows() - 1, 1);
+  sess.getRange(2, hx.idx.start + 1, r2, 1).setNumberFormat('dd/MM/yyyy HH:mm');
+  sess.getRange(2, hx.idx.status + 1, r2, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(SESSION_STATUSES, true).build());
+  const hp = tableIndex_('payments', pay);
+  const r3 = Math.max(pay.getMaxRows() - 1, 1);
+  pay.getRange(2, hp.idx.date + 1, r3, 1).setNumberFormat('dd/MM/yyyy');
+  pay.getRange(2, hp.idx.amount + 1, r3, 1).setNumberFormat('#,##0');
+}
+
+/** Menu: nhập học viên từ file quản lý cũ */
+function importLegacyStudents() {
+  setupCrm_();
+  const res = adminImportLegacy_({});
+  const s = res.summary;
+  SpreadsheetApp.getUi().alert(
+    'Đã nhập ' + s.students + ' học viên, ' + s.sessions + ' buổi học, ' + s.payments + ' khoản thanh toán.' +
+      (s.skipped.length ? '\n\nBỏ qua: ' + s.skipped.join(', ') : '') +
+      '\n\nSố buổi mỗi khóa được đặt mặc định 24, Annie sửa lại trong trang quản trị nếu khác.'
+  );
+}
+
 /* ============================== MENU TRONG GOOGLE SHEET ============================== */
 
 function onOpen() {
@@ -899,6 +1666,7 @@ function onOpen() {
     .addItem('1. Cài đặt lần đầu', 'setup')
     .addItem('2. Đặt / đổi mật khẩu admin', 'setAdminPassword')
     .addItem('3. Gửi email thử cho Annie', 'sendTestEmail')
+    .addItem('4. Nhập học viên từ file quản lý cũ', 'importLegacyStudents')
     .addToUi();
 }
 
@@ -933,6 +1701,8 @@ function setup() {
     rules.push(SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo(s).setBackground(colors[s]).setRanges([statusRange]).build());
   });
   sheet.setConditionalFormatRules(rules);
+
+  setupCrm_();
 
   // Gọi thử các dịch vụ để Google hỏi quyền một lần
   CalendarApp.getDefaultCalendar().getName();

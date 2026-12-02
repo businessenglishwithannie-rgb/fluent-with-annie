@@ -5,11 +5,13 @@ import Logo from "@/components/Logo";
 import { ApiError, apiConfigured, callApi, normalizePhone } from "@/lib/api";
 import { asset } from "@/lib/site";
 import { downloadCsv } from "./csv";
-import { demoLeads, demoSettings } from "./demo";
+import { demoCrm, demoLeads, demoSettings } from "./demo";
+import { ConvertLeadDialog, FinancePanel, SchedulePanel, SessionDialog, StudentDrawer, StudentsPanel } from "./CrmPanels";
+import { nowVn, type Crm, type Session } from "./crm";
 import { BOOKED_OR_LATER, STATUSES, STATUS_LABEL, STATUS_STYLE, TRIALED_OR_LATER, type Lead, type Settings } from "./types";
 
 const TOKEN_KEY = "fwa_admin_token";
-type Tab = "overview" | "leads" | "settings";
+type Tab = "overview" | "leads" | "students" | "schedule" | "finance" | "settings";
 
 const vnToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
 const fmtDate = (s: string) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)} ${s.slice(11, 16)}` : "");
@@ -133,6 +135,13 @@ function Console({ token, demo, onLogout }: { token: string | null; demo: boolea
   const [error, setError] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [crm, setCrm] = useState<Crm>(demo ? demoCrm : { students: [], sessions: [], payments: [] });
+  const [crmError, setCrmError] = useState("");
+  const [openStudent, setOpenStudent] = useState<string | null>(null);
+  const [openSession, setOpenSession] = useState<Session | null>(null);
+  const [convertId, setConvertId] = useState<string | null>(null);
+  const [importMsg, setImportMsg] = useState("");
+  const mutate = useCallback((fn: (c: Crm) => Crm) => setCrm((c) => fn(c)), []);
 
   const api = useCallback(
     async <T,>(action: string, payload: Record<string, unknown> = {}): Promise<T> => {
@@ -151,10 +160,18 @@ function Console({ token, demo, onLogout }: { token: string | null; demo: boolea
     if (demo) return;
     setLoading(true);
     setError("");
+    setCrmError("");
     try {
-      const r = await api<{ leads: Lead[]; sheetUrl: string }>("adminList");
+      const [r, c] = await Promise.all([
+        api<{ leads: Lead[]; sheetUrl: string }>("adminList"),
+        api<Crm>("adminCrm").catch((e: unknown) => {
+          setCrmError(e instanceof ApiError && e.code === "unknown_action" ? "Máy chủ chưa được cập nhật phần quản lý học viên. Làm theo README mục “Cập nhật backend”." : e instanceof ApiError ? e.message : "Không tải được dữ liệu học viên.");
+          return null;
+        }),
+      ]);
       setLeads(r.leads);
       setSheetUrl(r.sheetUrl);
+      if (c) setCrm({ students: c.students, sessions: c.sessions, payments: c.payments });
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Không tải được dữ liệu.");
     } finally {
@@ -169,6 +186,22 @@ function Console({ token, demo, onLogout }: { token: string | null; demo: boolea
   const replaceLead = (l: Lead) => setLeads((cur) => cur.map((x) => (x.leadId === l.leadId ? l : x)));
   const open = leads.find((l) => l.leadId === openId) || null;
   const newCount = leads.filter((l) => l.status === "NEW").length;
+  const today = nowVn().slice(0, 10);
+  const todaySessions = crm.sessions.filter((s) => s.start.startsWith(today) && s.status !== "CANCELLED").length;
+  const overdueCount = crm.sessions.filter((s) => s.status === "SCHEDULED" && s.start < nowVn()).length;
+  const convertLead = leads.find((l) => l.leadId === convertId) || null;
+
+  async function importLegacy() {
+    setImportMsg("Đang nhập dữ liệu từ file cũ…");
+    try {
+      const r = await api<{ summary: { students: number; sessions: number; payments: number; skipped: string[] } }>("adminImportLegacy");
+      const s = r.summary;
+      setImportMsg(`Đã nhập ${s.students} học viên, ${s.sessions} buổi học, ${s.payments} khoản thanh toán.${s.skipped.length ? ` Bỏ qua: ${s.skipped.join(", ")}.` : ""} Số buổi mỗi khóa đặt mặc định 24, sửa lại trong hồ sơ nếu khác.`);
+      await load();
+    } catch (e) {
+      setImportMsg(e instanceof ApiError ? e.message : "Không nhập được dữ liệu.");
+    }
+  }
 
   const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hour12: false, timeZone: "Asia/Ho_Chi_Minh" }).format(new Date()));
   const greeting = hour < 11 ? "Chào buổi sáng" : hour < 14 ? "Chào buổi trưa" : hour < 18 ? "Chào buổi chiều" : "Chào buổi tối";
@@ -177,7 +210,7 @@ function Console({ token, demo, onLogout }: { token: string | null; demo: boolea
     <div className="relative min-h-screen pb-24 lg:pb-0">
       <div className="scene" aria-hidden="true" />
       <div className="mx-auto flex max-w-[100rem] gap-4 p-3 md:gap-5 md:p-5">
-        <Sidebar tab={tab} setTab={setTab} onLogout={() => onLogout()} demo={demo} newCount={newCount} />
+        <Sidebar tab={tab} setTab={setTab} onLogout={() => onLogout()} demo={demo} newCount={newCount} overdue={overdueCount} />
 
         <div className="glass min-w-0 flex-1 rounded-[2rem] p-4 md:p-7">
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
@@ -186,7 +219,14 @@ function Console({ token, demo, onLogout }: { token: string | null; demo: boolea
                 {greeting}, <span className="text-wine">Annie</span>
               </h1>
               <p className="mt-0.5 text-sm text-ink-soft">
-                {newCount ? `Có ${newCount} khách mới đang chờ Annie liên hệ.` : "Chưa có khách mới cần liên hệ."}
+                {[
+                  newCount ? `${newCount} khách mới chờ liên hệ` : "Không có khách mới cần liên hệ",
+                  todaySessions ? `hôm nay có ${todaySessions} buổi dạy` : "",
+                  overdueCount ? `${overdueCount} buổi chưa điểm danh` : "",
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+                .
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -231,6 +271,9 @@ function Console({ token, demo, onLogout }: { token: string | null; demo: boolea
             </div>
           )}
 
+          {crmError && ["students", "schedule", "finance"].includes(tab) && <p className="mt-5 rounded-2xl bg-amber-100/90 px-4 py-3 text-sm font-medium text-amber-900">{crmError}</p>}
+          {importMsg && tab === "students" && <p className="mt-5 rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900">{importMsg}</p>}
+
           <div className="mt-6">
             {loading && !leads.length ? (
               <p className="py-24 text-center text-ink-soft">Đang tải dữ liệu…</p>
@@ -238,6 +281,12 @@ function Console({ token, demo, onLogout }: { token: string | null; demo: boolea
               <Overview leads={leads} onOpen={setOpenId} />
             ) : tab === "leads" ? (
               <LeadsTable leads={leads} onOpen={setOpenId} query={query} setQuery={setQuery} />
+            ) : tab === "students" ? (
+              <StudentsPanel crm={crm} onOpen={setOpenStudent} onNew={() => setOpenStudent("new")} onImport={importLegacy} demo={demo} />
+            ) : tab === "schedule" ? (
+              <SchedulePanel crm={crm} onOpenSession={setOpenSession} onOpenStudent={setOpenStudent} />
+            ) : tab === "finance" ? (
+              <FinancePanel crm={crm} onOpenStudent={setOpenStudent} />
             ) : (
               <SettingsPanel api={api} demo={demo} />
             )}
@@ -247,7 +296,51 @@ function Console({ token, demo, onLogout }: { token: string | null; demo: boolea
         <RightRail leads={leads} onOpen={setOpenId} sheetUrl={sheetUrl} />
       </div>
 
-      {open && <LeadDrawer lead={open} api={api} demo={demo} onClose={() => setOpenId(null)} onSaved={replaceLead} />}
+      {open && (
+        <LeadDrawer
+          lead={open}
+          api={api}
+          demo={demo}
+          onClose={() => setOpenId(null)}
+          onSaved={replaceLead}
+          studentId={crm.students.find((s) => s.leadId === open.leadId)?.studentId}
+          onConvert={() => setConvertId(open.leadId)}
+          onOpenStudent={(id) => {
+            setOpenId(null);
+            setTab("students");
+            setOpenStudent(id);
+          }}
+        />
+      )}
+      {convertLead && (
+        <ConvertLeadDialog
+          lead={convertLead}
+          api={api}
+          demo={demo}
+          onClose={() => setConvertId(null)}
+          onDone={(r) => {
+            mutate((c) => ({ ...c, students: [...c.students, r.student], payments: r.payment ? [...c.payments, r.payment] : c.payments }));
+            replaceLead(r.lead);
+            setConvertId(null);
+            setOpenId(null);
+            setTab("students");
+            setOpenStudent(r.student.studentId);
+          }}
+        />
+      )}
+      {openStudent && (
+        <StudentDrawer
+          key={openStudent}
+          student={openStudent === "new" ? null : crm.students.find((s) => s.studentId === openStudent) || null}
+          crm={crm}
+          api={api}
+          demo={demo}
+          mutate={mutate}
+          onClose={() => setOpenStudent(null)}
+          onOpenSession={setOpenSession}
+        />
+      )}
+      {openSession && <SessionDialog key={openSession.sessionId || "new"} session={openSession} crm={crm} api={api} demo={demo} mutate={mutate} onClose={() => setOpenSession(null)} />}
     </div>
   );
 }
@@ -270,6 +363,27 @@ const NAV_ICONS: Record<Tab, React.ReactNode> = {
       <path d="M13 4.5a3 3 0 0 1 0 5.5M15 12.8c1.3.6 2.2 1.9 2.5 4.2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
     </>
   ),
+  students: (
+    <>
+      <path d="M10 3 2 7l8 4 8-4-8-4Z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+      <path d="M5 9v4c0 1.4 2.2 2.8 5 2.8s5-1.4 5-2.8V9M18 7v5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </>
+  ),
+  schedule: (
+    <>
+      <rect x="3" y="4.5" width="14" height="12.5" rx="2.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M3 8.5h14M7 2.5v3.5M13 2.5v3.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <circle cx="7.5" cy="12.5" r="1.2" fill="currentColor" />
+      <circle cx="12.5" cy="12.5" r="1.2" fill="currentColor" />
+    </>
+  ),
+  finance: (
+    <>
+      <rect x="2.5" y="5" width="15" height="10" rx="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      <circle cx="10" cy="10" r="2.3" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M5.5 8v4M14.5 8v4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </>
+  ),
   settings: (
     <>
       <circle cx="10" cy="10" r="2.6" fill="none" stroke="currentColor" strokeWidth="1.8" />
@@ -285,11 +399,14 @@ const NAV_ICONS: Record<Tab, React.ReactNode> = {
 
 const NAV: [Tab, string][] = [
   ["overview", "Tổng quan"],
-  ["leads", "Khách hàng"],
+  ["leads", "Khách đăng ký"],
+  ["students", "Học viên"],
+  ["schedule", "Lịch dạy"],
+  ["finance", "Học phí"],
   ["settings", "Cài đặt"],
 ];
 
-function Sidebar({ tab, setTab, onLogout, demo, newCount }: { tab: Tab; setTab: (t: Tab) => void; onLogout: () => void; demo: boolean; newCount: number }) {
+function Sidebar({ tab, setTab, onLogout, demo, newCount, overdue }: { tab: Tab; setTab: (t: Tab) => void; onLogout: () => void; demo: boolean; newCount: number; overdue: number }) {
   const item = (k: Tab, label: string, compact = false) => (
     <button
       key={k}
@@ -308,6 +425,11 @@ function Sidebar({ tab, setTab, onLogout, demo, newCount }: { tab: Tab; setTab: 
       {k === "leads" && newCount > 0 && (
         <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-wine px-1 text-[0.6875rem] font-bold text-white ring-2 ring-white">
           {newCount}
+        </span>
+      )}
+      {k === "schedule" && overdue > 0 && (
+        <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-amber-500 px-1 text-[0.6875rem] font-bold text-white ring-2 ring-white" title={`${overdue} buổi chưa điểm danh`}>
+          {overdue}
         </span>
       )}
     </button>
@@ -873,7 +995,25 @@ function LeadsTable({ leads, onOpen, query: q, setQuery: setQ }: { leads: Lead[]
 
 type Api = <T>(action: string, payload?: Record<string, unknown>) => Promise<T>;
 
-function LeadDrawer({ lead, api, demo, onClose, onSaved }: { lead: Lead; api: Api; demo: boolean; onClose: () => void; onSaved: (l: Lead) => void }) {
+function LeadDrawer({
+  lead,
+  api,
+  demo,
+  onClose,
+  onSaved,
+  studentId,
+  onConvert,
+  onOpenStudent,
+}: {
+  lead: Lead;
+  api: Api;
+  demo: boolean;
+  onClose: () => void;
+  onSaved: (l: Lead) => void;
+  studentId?: string;
+  onConvert: () => void;
+  onOpenStudent: (id: string) => void;
+}) {
   const [form, setForm] = useState(lead);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -999,6 +1139,26 @@ function LeadDrawer({ lead, api, demo, onClose, onSaved }: { lead: Lead; api: Ap
               <a href={`mailto:${lead.email}`} className="btn btn-ghost min-h-10 px-4 text-sm">
                 Gửi email
               </a>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-wine/15 bg-blush/70 p-4">
+            {studentId ? (
+              <>
+                <span className="text-sm">
+                  Đã là học viên <b>{studentId}</b>.
+                </span>
+                <button type="button" onClick={() => onOpenStudent(studentId)} className="btn btn-ghost min-h-10 px-4 text-sm">
+                  Mở hồ sơ học viên
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="text-sm leading-snug">Khách đã chốt học? Tạo hồ sơ học viên để điểm danh và theo dõi học phí.</span>
+                <button type="button" onClick={onConvert} className="btn btn-primary min-h-10 shrink-0 px-4 text-sm">
+                  Chuyển thành học viên
+                </button>
+              </>
             )}
           </div>
 
