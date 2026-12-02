@@ -37,6 +37,33 @@ const DOW_SHORT = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 
 const errText = (e: unknown, fallback = "Có lỗi xảy ra.") => (e instanceof ApiError ? e.message : fallback);
 
+function overlapsInTime(a: Pick<Session, "start" | "duration" | "status">, b: Pick<Session, "start" | "duration" | "status">) {
+  if (a.status === "CANCELLED" || b.status === "CANCELLED") return false;
+  const aStart = new Date(a.start).getTime();
+  const bStart = new Date(b.start).getTime();
+  const aDuration = Math.max(1, Number(a.duration) || 60) * 60_000;
+  const bDuration = Math.max(1, Number(b.duration) || 60) * 60_000;
+  return Number.isFinite(aStart) && Number.isFinite(bStart) && aStart < bStart + bDuration && bStart < aStart + aDuration;
+}
+
+function overlappingSessions(sessions: Session[], candidate: Session, ignoreSessionId = "") {
+  if (candidate.status === "CANCELLED") return [];
+  return sessions
+    .filter((other) => other.sessionId !== ignoreSessionId && other.status !== "CANCELLED" && overlapsInTime(candidate, other))
+    .sort((a, b) => a.start.localeCompare(b.start));
+}
+
+function findScheduleConflicts(sessions: Session[]) {
+  const scheduled = sessions.filter((s) => s.status !== "CANCELLED").sort((a, b) => a.start.localeCompare(b.start));
+  const conflicts: [Session, Session][] = [];
+  for (let i = 0; i < scheduled.length; i++) {
+    for (let j = i + 1; j < scheduled.length; j++) {
+      if (overlapsInTime(scheduled[i], scheduled[j])) conflicts.push([scheduled[i], scheduled[j]]);
+    }
+  }
+  return conflicts;
+}
+
 /* ============================== Thành phần chung ============================== */
 
 function Badge({ className, children }: { className: string; children: React.ReactNode }) {
@@ -977,9 +1004,17 @@ export function SessionDialog({ session, crm, api, demo, mutate, onClose }: { se
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [confirmDel, setConfirmDel] = useState(false);
+  const conflicts = useMemo(() => {
+    const candidate: Session = { ...session, start: f.start, duration: Number(f.duration) || 60, status: f.status as Session["status"] };
+    return overlappingSessions(crm.sessions, candidate, session.sessionId);
+  }, [crm.sessions, f.duration, f.start, f.status, session]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (conflicts.length) {
+      setErr(`Khung giờ này bị trùng với: ${conflicts.map((s) => `${s.studentName} · ${sessionLabel(s.start)}`).join("; ")}. Vui lòng chọn giờ khác.`);
+      return;
+    }
     setBusy(true);
     setErr("");
     try {
@@ -1033,6 +1068,11 @@ export function SessionDialog({ session, crm, api, demo, mutate, onClose }: { se
             <input inputMode="numeric" value={f.duration} onChange={(e) => setF({ ...f, duration: e.target.value })} className="field tabular-nums" />
           </Field>
         </div>
+        {conflicts.length > 0 && (
+          <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800">
+            Trùng giờ dạy với {conflicts.map((s) => `${s.studentName} · ${sessionLabel(s.start)}`).join("; ")}. Mỗi buổi được tính theo thời lượng đã nhập (mặc định 60 phút).
+          </p>
+        )}
         <Field label="Chủ đề / kỹ năng">
           <input value={f.topic} onChange={(e) => setF({ ...f, topic: e.target.value })} className="field" placeholder="Báo cáo tiến độ trong cuộc họp" />
         </Field>
@@ -1058,7 +1098,7 @@ export function SessionDialog({ session, crm, api, demo, mutate, onClose }: { se
         {!isNew && session.calendarEventId && <p className="text-xs text-ink-soft">Đổi giờ sẽ tự cập nhật Google Calendar. Chọn “Đã hủy” sẽ xóa sự kiện trên lịch.</p>}
         {err && <p className="text-sm font-medium text-[#b4320c]">{err}</p>}
         <div className="flex flex-wrap gap-2">
-          <button className="btn btn-primary flex-1" disabled={busy || demo}>
+          <button className="btn btn-primary flex-1" disabled={busy || demo || conflicts.length > 0}>
             {busy ? "Đang lưu…" : isNew ? "Thêm buổi học" : "Lưu"}
           </button>
           {!isNew &&
@@ -1092,6 +1132,8 @@ export function SchedulePanel({ crm, api, demo, mutate, onOpenSession, onOpenStu
   }, [crm]);
   const totals = (sid: string) => crm.students.find((s) => s.studentId === sid)?.totalSessions || 0;
   const active = inWeek.filter((s) => s.status !== "CANCELLED");
+  const conflicts = findScheduleConflicts(active);
+  const conflictSessionIds = new Set(conflicts.flatMap(([a, b]) => [a.sessionId, b.sessionId]));
   const marked = active.filter((s) => s.status !== "SCHEDULED");
 
   return (
@@ -1135,6 +1177,7 @@ export function SchedulePanel({ crm, api, demo, mutate, onOpenSession, onOpenStu
                         <span>
                           {timeLabel(s.start)} · {s.duration}′
                         </span>
+                        {conflictSessionIds.has(s.sessionId) && <span className="rounded-full bg-red-100 px-1.5 py-0.5 text-[0.625rem] font-bold text-red-800">Trùng giờ</span>}
                         {s.calendarEventId && (
                           <svg width="12" height="12" viewBox="0 0 20 20" aria-label="Đã có trên Google Calendar" className="shrink-0 opacity-70">
                             <rect x="3" y="4.5" width="14" height="12.5" rx="2.5" fill="none" stroke="currentColor" strokeWidth="2" />
@@ -1156,6 +1199,22 @@ export function SchedulePanel({ crm, api, demo, mutate, onOpenSession, onOpenStu
           );
         })}
       </div>
+
+      {conflicts.length > 0 && (
+        <div role="alert" className="rounded-[1.25rem] border border-red-200 bg-red-50/90 p-4">
+          <p className="font-semibold text-red-900">{conflicts.length} cặp buổi học đang bị trùng giờ trong tuần này</p>
+          <p className="mt-1 text-sm text-red-800">Đã tính khoảng dạy theo thời lượng từng buổi (mặc định 60 phút). Bấm vào buổi để đổi giờ.</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {conflicts.slice(0, 12).map(([a, b]) => (
+              <span key={`${a.sessionId}-${b.sessionId}`} className="flex flex-wrap items-center gap-1.5 rounded-xl bg-white px-3 py-2 text-xs font-semibold text-red-900">
+                <button type="button" onClick={() => onOpenSession(a)} className="underline">{a.studentName} · {sessionLabel(a.start)}</button>
+                <span>trùng với</span>
+                <button type="button" onClick={() => onOpenSession(b)} className="underline">{b.studentName} · {sessionLabel(b.start)}</button>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       {overdue.length > 0 && (
         <div className="rounded-[1.25rem] border border-amber-200 bg-amber-50/90 p-4">
