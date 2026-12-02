@@ -1115,21 +1115,6 @@ export function SchedulePanel({ crm, api, demo, mutate, onOpenSession, onOpenStu
         Tuần này: <b className="text-ink">{active.length} buổi</b>, đã điểm danh {marked.length}, tổng {active.reduce((n, s) => n + (Number(s.duration) || 60), 0) / 60} giờ dạy.
       </p>
 
-      <CalendarLink crm={crm} api={api} demo={demo} mutate={mutate} />
-
-      {overdue.length > 0 && (
-        <div className="rounded-[1.25rem] border border-amber-200 bg-amber-50/90 p-4">
-          <p className="font-semibold text-amber-900">{overdue.length} buổi đã qua chưa điểm danh</p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {overdue.slice(0, 12).map((s) => (
-              <button key={s.sessionId} type="button" onClick={() => onOpenSession(s)} className="rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100">
-                {s.studentName} · {sessionLabel(s.start)}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
       <div className="grid gap-3 lg:grid-cols-7">
         {days.map((d, i) => {
           const list = inWeek.filter((s) => s.start.startsWith(d));
@@ -1172,6 +1157,19 @@ export function SchedulePanel({ crm, api, demo, mutate, onOpenSession, onOpenStu
         })}
       </div>
 
+      {overdue.length > 0 && (
+        <div className="rounded-[1.25rem] border border-amber-200 bg-amber-50/90 p-4">
+          <p className="font-semibold text-amber-900">{overdue.length} buổi đã qua chưa điểm danh</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {overdue.slice(0, 12).map((s) => (
+              <button key={s.sessionId} type="button" onClick={() => onOpenSession(s)} className="rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100">
+                {s.studentName} · {sessionLabel(s.start)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {!crm.sessions.length && (
         <p className="glass-strong rounded-[1.5rem] p-6 text-center text-sm text-ink-soft">
           Chưa có buổi học nào. Mở{" "}
@@ -1185,6 +1183,8 @@ export function SchedulePanel({ crm, api, demo, mutate, onOpenSession, onOpenStu
           và bấm “Tạo lịch các buổi còn lại”.
         </p>
       )}
+
+      <CalendarLink crm={crm} api={api} demo={demo} mutate={mutate} />
     </div>
   );
 }
