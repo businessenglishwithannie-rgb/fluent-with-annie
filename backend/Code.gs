@@ -1469,6 +1469,14 @@ function updateMeetOnEvents_(st) {
   return n;
 }
 
+/** Chạy sau khi sửa link Meet trực tiếp trong Sheet: đưa link mới vào các buổi sắp tới trên Google Calendar. */
+function refreshMeetLinks() {
+  let n = 0;
+  tableRead_('students').rows.forEach(function (st) { if (st.meetLink) n += updateMeetOnEvents_(st); });
+  uiAlert_('Đã cập nhật link Meet cho ' + n + ' buổi sắp tới trên Google Calendar.');
+  return n;
+}
+
 function moveCalendarEvent_(sess) {
   const end = new Date(sess.start.getTime() + (Number(sess.duration) || 60) * 60000);
   try {
@@ -1923,6 +1931,7 @@ function onOpen() {
     .addItem('5. Đưa các buổi học sắp tới lên Google Calendar', 'syncCalendar')
     .addItem('6. Bật email lịch dạy mỗi sáng', 'enableDailyDigest')
     .addItem('7. Gửi thử email lịch dạy hôm nay', 'sendDailyDigest')
+    .addItem('8. Cập nhật link Meet lên Google Calendar', 'refreshMeetLinks')
     .addToUi();
 }
 
