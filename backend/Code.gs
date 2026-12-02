@@ -976,6 +976,9 @@ const TABLES = {
       ['remindedAt', 'Đã gửi email nhắc'],
       ['meetLog', 'Dữ liệu Google Meet'],
       ['meetConference', 'Mã cuộc họp Meet'],
+      ['eventType', 'Loại lịch'],
+      ['leadId', 'Mã khách hàng tiềm năng'],
+      ['note', 'Ghi chú lịch'],
     ],
   },
   payments: {
@@ -1268,6 +1271,10 @@ function cleanSession_(s, isNew) {
     if (SESSION_STATUSES.indexOf(out.status) === -1) throw appError_('invalid', 'Trạng thái điểm danh không hợp lệ.');
   }
   if (s.topic !== undefined) out.topic = clean_(s.topic, 200);
+  if (s.eventType !== undefined || isNew) { out.eventType = s.eventType || 'lesson'; if (['lesson', 'trial', 'test'].indexOf(out.eventType) === -1) throw appError_('invalid', 'Loại lịch không hợp lệ.'); }
+  if (s.leadId !== undefined) out.leadId = clean_(s.leadId, 100);
+  if (s.studentName !== undefined) out.studentName = clean_(s.studentName, 200);
+  if (s.note !== undefined) out.note = clean_(s.note, 3000);
   ['content', 'homework', 'feedback'].forEach(function (k) { if (s[k] !== undefined) out[k] = clean_(s[k], 3000); });
   if (s.makeup !== undefined) out.makeup = s.makeup ? 'Có' : '';
   return out;
@@ -1297,29 +1304,25 @@ function adminSessionSave_(body) {
           deleteCalendarEvent_(rec.calendarEventId);
           tableUpdate_('sessions', t, rec, { calendarEventId: '' });
         } else {
-          if (moved || resized) moveCalendarEvent_(rec);
+          if (moved || resized || changes.note || changes.studentName || changes.topic) moveCalendarEvent_(rec);
           if (changes.status) colorCalendarEvent_(rec);
         }
       }
       return { ok: true, session: publicRow_('sessions', rec) };
     }
-    const st = studentById_(String(s.studentId || ''));
-    const rec = Object.assign(cleanSession_(s, true), {
-      sessionId: nextSeq_('SESSION_SEQ', 'B-', 6),
-      studentId: st.studentId,
-      studentName: st.name,
-      createdAt: now,
-      updatedAt: now,
-    });
-    if (!s.duration) rec.duration = Number(st.duration) || 60;
+    const clean = cleanSession_(s, true);
+    const isLesson = clean.eventType !== 'trial' && clean.eventType !== 'test';
+    const st = isLesson ? studentById_(String(s.studentId || '')) : null;
+    const rec = Object.assign(clean, { sessionId: nextSeq_('SESSION_SEQ', 'B-', 6), studentId: st ? st.studentId : '', studentName: st ? st.name : clean_(s.studentName || '', 200), createdAt: now, updatedAt: now });
+    if (!rec.studentName) throw appError_('invalid', 'Vui lòng nhập tên người tham gia.');
+    if (!s.duration && st) rec.duration = Number(st.duration) || 60;
     const saved = tableAppend_('sessions', t, rec);
     if (body.calendar) {
       try {
-        addSessionToCalendar_(st, saved, !!body.notify);
+        if (isLesson) addSessionToCalendar_(st, saved, !!body.notify);
+        else addAppointmentToCalendar_(saved);
         tableUpdate_('sessions', t, saved, { calendarEventId: saved.calendarEventId });
-      } catch (err) {
-        logError_('sessionCalendar', err);
-      }
+      } catch (err) { logError_('sessionCalendar', err); }
     }
     return { ok: true, session: publicRow_('sessions', saved) };
   });
@@ -1454,6 +1457,7 @@ function sessionDescription_(st, sess) {
     st.course ? 'Khóa học: ' + st.course : '',
     st.phone ? 'SĐT: ' + st.phone : '',
     sess.topic ? 'Chủ đề: ' + sess.topic : '',
+    sess.note ? 'Ghi chú: ' + sess.note : '',
   ].filter(String).join('\n');
 }
 
@@ -1484,15 +1488,31 @@ function refreshMeetLinks() {
   return n;
 }
 
+function addAppointmentToCalendar_(sess) {
+  const end = new Date(sess.start.getTime() + (Number(sess.duration) || 60) * 60000);
+  const kind = sess.eventType === 'trial' ? 'Học thử' : 'Test đầu vào';
+  const summary = kind + ': ' + sess.studentName + ' (' + CONFIG.BRAND + ')';
+  const description = [kind, 'Người tham gia: ' + sess.studentName, sess.note ? 'Ghi chú: ' + sess.note : ''].filter(String).join('\\n');
+  if (typeof Calendar !== 'undefined') {
+    const ev = Calendar.Events.insert({ summary: summary, description: description, start: { dateTime: sess.start.toISOString(), timeZone: CONFIG.TZ }, end: { dateTime: end.toISOString(), timeZone: CONFIG.TZ }, reminders: CALENDAR_REMINDERS, colorId: SESSION_COLORS.SCHEDULED }, 'primary', { sendUpdates: 'none' });
+    sess.calendarEventId = ev.id;
+  } else {
+    const ev = CalendarApp.getDefaultCalendar().createEvent(summary, sess.start, end, { description: description });
+    sess.calendarEventId = ev.getId();
+  }
+}
+
 function moveCalendarEvent_(sess) {
   const end = new Date(sess.start.getTime() + (Number(sess.duration) || 60) * 60000);
   try {
     if (typeof Calendar !== 'undefined') {
+      const kind = sess.eventType === 'trial' ? 'Học thử' : sess.eventType === 'test' ? 'Test đầu vào' : 'Học 1-1';
+      const description = sess.eventType === 'trial' || sess.eventType === 'test'
+        ? [kind, 'Người tham gia: ' + sess.studentName, sess.note ? 'Ghi chú: ' + sess.note : ''].filter(String).join('\\n')
+        : sessionDescription_(studentById_(sess.studentId), sess);
       Calendar.Events.patch(
-        { start: { dateTime: sess.start.toISOString(), timeZone: CONFIG.TZ }, end: { dateTime: end.toISOString(), timeZone: CONFIG.TZ } },
-        'primary',
-        stripCalId_(sess.calendarEventId),
-        { sendUpdates: 'all' }
+        { summary: kind + ': ' + sess.studentName + ' (' + CONFIG.BRAND + ')', description: description, start: { dateTime: sess.start.toISOString(), timeZone: CONFIG.TZ }, end: { dateTime: end.toISOString(), timeZone: CONFIG.TZ } },
+        'primary', stripCalId_(sess.calendarEventId), { sendUpdates: 'all' }
       );
       return;
     }

@@ -1119,7 +1119,37 @@ export function SessionDialog({ session, crm, api, demo, mutate, onClose }: { se
 
 /* ============================== Lịch dạy tuần ============================== */
 
-export function SchedulePanel({ crm, api, demo, mutate, onOpenSession, onOpenStudent }: { crm: Crm; api: Api; demo: boolean; mutate: Mutate; onOpenSession: (s: Session) => void; onOpenStudent: (id: string) => void }) {
+export function CalendarEventDialog({ session, crm, api, demo, mutate, onClose }: { session: Session; crm: Crm; api: Api; demo: boolean; mutate: Mutate; onClose: () => void }) {
+  const isNew = !session.sessionId;
+  const [f, setF] = useState({ eventType: session.eventType || "lesson", studentId: session.studentId || "", studentName: session.studentName || "", start: session.start ? session.start.slice(0, 16) : `${nowVn().slice(0, 10)}T20:00`, duration: String(session.duration || 60), note: session.note || "", calendar: !!session.calendarEventId || isNew });
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
+  const chosen = crm.students.find((s) => s.studentId === f.studentId);
+  const title = f.eventType === "trial" ? "Học thử" : f.eventType === "test" ? "Test đầu vào" : "Buổi học";
+  const conflicts = useMemo(() => overlappingSessions(crm.sessions, { ...session, start: f.start, duration: Number(f.duration) || 60, status: "SCHEDULED" }, session.sessionId), [crm.sessions, f.start, f.duration, session.sessionId]);
+  async function save(e: FormEvent) {
+    e.preventDefault(); setErr("");
+    const name = f.eventType === "lesson" ? chosen?.name : f.studentName.trim();
+    if (!name || (f.eventType === "lesson" && !f.studentId)) { setErr(f.eventType === "lesson" ? "Chọn học viên." : "Nhập tên khách hàng/học viên."); return; }
+    if (!f.start || conflicts.length) { setErr(conflicts.length ? "Khung giờ này bị trùng với lịch khác. Hãy chọn giờ khác." : "Chọn ngày giờ."); return; }
+    setBusy(true);
+    try { const r = await api<{session:Session}>("adminSessionSave", { session: { ...session, eventType:f.eventType, studentId:f.eventType==="lesson"?f.studentId:"", studentName:name, start:f.start, duration:Number(f.duration)||60, status:"SCHEDULED", topic:title, note:f.note.trim() }, calendar:f.calendar });
+      mutate((c)=>({...c,sessions:session.sessionId?c.sessions.map(x=>x.sessionId===r.session.sessionId?r.session:x):[...c.sessions,r.session]})); onClose();
+    } catch(e) { setErr(errText(e,"Không lưu được lịch.")); } finally { setBusy(false); }
+  }
+  async function remove(){if(!session.sessionId)return;setBusy(true);try{await api("adminSessionDelete",{sessionId:session.sessionId});mutate(c=>({...c,sessions:c.sessions.filter(x=>x.sessionId!==session.sessionId)}));onClose();}catch(e){setErr(errText(e,"Không xóa được lịch."));}finally{setBusy(false);}}
+  return <div className="fixed inset-0 z-[80] grid place-items-center bg-black/40 p-4" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><form onSubmit={save} className="glass-strong max-h-[90vh] w-full max-w-xl space-y-4 overflow-y-auto rounded-3xl p-5 shadow-2xl">
+    <div className="flex items-center justify-between"><h2 className="text-xl font-bold">{isNew?"Thêm lịch vào Calendar":"Chỉnh sửa lịch"}</h2><button type="button" onClick={onClose} className="glass-chip rounded-full px-3 py-1">Đóng</button></div>
+    <label className="block text-sm font-semibold">Loại lịch<select value={f.eventType} onChange={e=>setF({...f,eventType:e.target.value as typeof f.eventType,studentId:"",studentName:""})} className="mt-1 w-full rounded-xl border border-black/10 bg-white p-3"><option value="lesson">Buổi học</option><option value="trial">Lịch học thử</option><option value="test">Lịch test đầu vào</option></select></label>
+    {f.eventType==="lesson"?<label className="block text-sm font-semibold">Học viên<select required value={f.studentId} onChange={e=>setF({...f,studentId:e.target.value})} className="mt-1 w-full rounded-xl border border-black/10 bg-white p-3"><option value="">Chọn học viên</option>{crm.students.map(st=><option key={st.studentId} value={st.studentId}>{st.name}</option>)}</select></label>:<label className="block text-sm font-semibold">Tên khách hàng/học viên<input required value={f.studentName} onChange={e=>setF({...f,studentName:e.target.value})} className="mt-1 w-full rounded-xl border border-black/10 bg-white p-3" placeholder="Nhập tên người tham gia"/></label>}
+    <div className="grid grid-cols-2 gap-3"><label className="block text-sm font-semibold">Ngày giờ<input required type="datetime-local" value={f.start} onChange={e=>setF({...f,start:e.target.value})} className="mt-1 w-full rounded-xl border border-black/10 bg-white p-3"/></label><label className="block text-sm font-semibold">Thời lượng (phút)<input type="number" min="15" max="240" step="15" value={f.duration} onChange={e=>setF({...f,duration:e.target.value})} className="mt-1 w-full rounded-xl border border-black/10 bg-white p-3"/></label></div>
+    <label className="block text-sm font-semibold">Ghi chú<textarea maxLength={3000} rows={4} value={f.note} onChange={e=>setF({...f,note:e.target.value})} className="mt-1 w-full rounded-xl border border-black/10 bg-white p-3" placeholder="Mục tiêu học thử, nội dung test, lưu ý chuẩn bị..."/></label>
+    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.calendar} onChange={e=>setF({...f,calendar:e.target.checked})}/>Đồng bộ lên Google Calendar</label>
+    {conflicts.length>0&&<p className="rounded-xl bg-red-50 p-3 text-sm text-red-800">Khung giờ bị trùng với {conflicts.map(x=>`${x.studentName} · ${timeLabel(x.start)}`).join(", ")}.</p>}{err&&<p role="alert" className="text-sm font-semibold text-red-700">{err}</p>}
+    <div className="flex flex-wrap justify-between gap-2">{!isNew&&<button type="button" disabled={busy} onClick={remove} className="rounded-full border border-red-300 px-4 py-2 font-semibold text-red-700">Xóa lịch</button>}<div className="ml-auto flex gap-2"><button type="button" onClick={onClose} className="glass-chip rounded-full px-4 py-2">Hủy</button><button disabled={busy||demo||conflicts.length>0} className="rounded-full bg-wine px-5 py-2 font-bold text-white">{busy?"Đang lưu...":"Lưu lịch"}</button></div></div>
+  </form></div>;
+}
+
+export function SchedulePanel({ crm, api, demo, mutate, onOpenSession, onOpenStudent, onAddEvent }: { crm: Crm; api: Api; demo: boolean; mutate: Mutate; onOpenSession: (s: Session) => void; onOpenStudent: (id: string) => void; onAddEvent: (start: string) => void }) {
   const today = nowVn().slice(0, 10);
   const [week, setWeek] = useState(() => mondayOf(today));
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
@@ -1139,7 +1169,7 @@ export function SchedulePanel({ crm, api, demo, mutate, onOpenSession, onOpenStu
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="border-l-4 border-wine pl-2.5 text-lg font-bold">Lịch dạy</h2>
+        <div className="flex items-center gap-3"><h2 className="border-l-4 border-wine pl-2.5 text-lg font-bold">Lịch dạy</h2><button type="button" disabled={demo} onClick={() => onAddEvent(`${today}T20:00`)} className="rounded-full bg-wine px-4 py-2 text-sm font-bold text-white disabled:opacity-50">+ Thêm lịch</button></div>
         <div className="flex items-center gap-2">
           <button type="button" onClick={() => setWeek(addDays(week, -7))} className="glass-chip grid h-10 w-10 place-items-center rounded-full text-lg text-wine" aria-label="Tuần trước">
             ‹
@@ -1169,6 +1199,7 @@ export function SchedulePanel({ crm, api, demo, mutate, onOpenSession, onOpenStu
                 </span>
                 <span className="text-xs tabular-nums text-ink-soft">{dayLabel(d).slice(0, 5)}</span>
               </h3>
+              <button type="button" disabled={demo} onClick={() => onAddEvent(`${d}T20:00`)} className="mb-2 w-full rounded-lg border border-dashed border-wine/40 px-2 py-1.5 text-xs font-semibold text-wine disabled:opacity-50">+ Thêm lịch</button>
               <div className="space-y-1.5">
                 {list.length ? (
                   list.map((s) => (
@@ -1185,10 +1216,9 @@ export function SchedulePanel({ crm, api, demo, mutate, onOpenSession, onOpenStu
                           </svg>
                         )}
                       </span>
+                      <span className="block text-[0.65rem] font-bold uppercase tracking-wide">{s.eventType === "trial" ? "Học thử" : s.eventType === "test" ? "Test đầu vào" : "Buổi học"}</span>
                       <span className="block font-semibold leading-snug [overflow-wrap:anywhere]">{s.studentName}</span>
-                      <span className="block text-xs opacity-80">
-                        Buổi {nums[s.sessionId] || "–"}/{totals(s.studentId)}
-                      </span>
+                      {s.eventType && s.eventType !== "lesson" ? <span className="block text-xs opacity-80">{s.note || "Chưa có ghi chú"}</span> : <span className="block text-xs opacity-80">Buổi {nums[s.sessionId] || "–"}/{totals(s.studentId)}</span>}
                     </button>
                   ))
                 ) : (

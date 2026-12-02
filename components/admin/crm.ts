@@ -25,6 +25,9 @@ export type Student = {
 };
 
 export type Session = {
+  eventType?: "lesson" | "trial" | "test";
+  leadId?: string;
+  note?: string;
   sessionId: string;
   studentId: string;
   studentName: string;

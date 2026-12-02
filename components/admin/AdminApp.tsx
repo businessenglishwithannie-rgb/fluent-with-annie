@@ -7,7 +7,7 @@ import { asset } from "@/lib/site";
 import { downloadCsv } from "./csv";
 import { demoCrm, demoLeads, demoSettings } from "./demo";
 import { KpiCard, MiniBars, Ring, smoothPath } from "./charts";
-import { ConvertLeadDialog, FinancePanel, SchedulePanel, SessionDialog, StudentDrawer, StudentsPanel } from "./CrmPanels";
+import { CalendarEventDialog, ConvertLeadDialog, FinancePanel, SchedulePanel, SessionDialog, StudentDrawer, StudentsPanel } from "./CrmPanels";
 import { nowVn, type Crm, type Session } from "./crm";
 import { BOOKED_OR_LATER, STATUSES, STATUS_LABEL, STATUS_STYLE, TRIALED_OR_LATER, type Lead, type Settings } from "./types";
 
@@ -142,6 +142,7 @@ function Console({ token, demo, onLogout }: { token: string | null; demo: boolea
   const [crmError, setCrmError] = useState("");
   const [openStudent, setOpenStudent] = useState<string | null>(null);
   const [openSession, setOpenSession] = useState<Session | null>(null);
+  const [openCalendarEvent, setOpenCalendarEvent] = useState<Session | null>(null);
   const [convertId, setConvertId] = useState<string | null>(null);
   const [importMsg, setImportMsg] = useState("");
   const [importing, setImporting] = useState(false);
@@ -297,7 +298,7 @@ function Console({ token, demo, onLogout }: { token: string | null; demo: boolea
             ) : tab === "students" ? (
               <StudentsPanel crm={crm} api={api} mutate={mutate} onOpen={setOpenStudent} onOpenSession={setOpenSession} onNew={() => setOpenStudent("new")} onImport={importLegacy} importing={importing} demo={demo} />
             ) : tab === "schedule" ? (
-              <SchedulePanel crm={crm} api={api} demo={demo} mutate={mutate} onOpenSession={setOpenSession} onOpenStudent={setOpenStudent} />
+              <SchedulePanel crm={crm} api={api} demo={demo} mutate={mutate} onOpenSession={(s) => s.eventType === "trial" || s.eventType === "test" ? setOpenCalendarEvent(s) : setOpenSession(s)} onOpenStudent={setOpenStudent} onAddEvent={(start) => setOpenCalendarEvent({ sessionId: "", studentId: "", studentName: "", start, duration: 60, status: "SCHEDULED", topic: "", content: "", homework: "", feedback: "", makeup: "", calendarEventId: "", createdAt: "", updatedAt: "", eventType: "lesson", note: "" })} />
             ) : tab === "finance" ? (
               <FinancePanel crm={crm} onOpenStudent={setOpenStudent} />
             ) : (
@@ -353,6 +354,7 @@ function Console({ token, demo, onLogout }: { token: string | null; demo: boolea
           onOpenSession={setOpenSession}
         />
       )}
+      {openCalendarEvent && <CalendarEventDialog key={openCalendarEvent.sessionId || "new-calendar"} session={openCalendarEvent} crm={crm} api={api} demo={demo} mutate={mutate} onClose={() => setOpenCalendarEvent(null)} />}
       {openSession && <SessionDialog key={openSession.sessionId || "new"} session={openSession} crm={crm} api={api} demo={demo} mutate={mutate} onClose={() => setOpenSession(null)} />}
     </div>
   );
