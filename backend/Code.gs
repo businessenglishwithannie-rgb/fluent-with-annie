@@ -447,7 +447,7 @@ function adminSchedule_(body) {
         end: { dateTime: end.toISOString(), timeZone: CONFIG.TZ },
         attendees: lead.email ? [{ email: lead.email, displayName: lead.name }] : [],
         conferenceData: { createRequest: { requestId: Utilities.getUuid(), conferenceSolutionKey: { type: 'hangoutsMeet' } } },
-        reminders: { useDefault: true },
+        reminders: CALENDAR_REMINDERS,
       },
       'primary',
       { conferenceDataVersion: 1, sendUpdates: notify && lead.email ? 'all' : 'none' }
@@ -1667,8 +1667,8 @@ function importLegacyStudents() {
 
 /* ============================== LỊCH GOOGLE + EMAIL MỖI SÁNG ============================== */
 
-// Nhắc trên điện thoại (ứng dụng Google Calendar): trước 60 phút và 15 phút
-const CALENDAR_REMINDERS = { useDefault: false, overrides: [{ method: 'popup', minutes: 60 }, { method: 'popup', minutes: 15 }] };
+// Nhắc trên điện thoại (ứng dụng Google Calendar): trước 30 phút
+const CALENDAR_REMINDERS = { useDefault: false, overrides: [{ method: 'popup', minutes: 30 }] };
 // Màu sự kiện theo điểm danh: Lam = sắp học, Xanh lá = có mặt, Vàng = vắng có phép, Đỏ = vắng không phép, Xám = hủy
 const SESSION_COLORS = { SCHEDULED: '9', PRESENT: '10', EXCUSED: '5', ABSENT: '11', CANCELLED: '8' };
 const DIGEST_HOUR = 6;

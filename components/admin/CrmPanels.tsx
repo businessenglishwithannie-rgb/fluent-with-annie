@@ -979,7 +979,7 @@ function CalendarLink({ crm, api, demo, mutate }: { crm: Crm; api: Api; demo: bo
         <div>
           <h3 className="font-bold">Google Calendar</h3>
           <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-            Mỗi buổi học là một sự kiện trên lịch của Annie, có link Meet và nhắc trên điện thoại trước 60 phút và 15 phút. Điểm danh xong, sự kiện đổi màu.
+            Mỗi buổi học là một sự kiện trên lịch của Annie, có link Meet và nhắc trên điện thoại trước 30 phút. Điểm danh xong, sự kiện đổi màu.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             {toPlan.length > 0 && (
