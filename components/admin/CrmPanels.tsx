@@ -27,6 +27,7 @@ import {
   type Student,
 } from "./crm";
 import type { Lead } from "./types";
+import { KpiCard, MiniBars, Ring, smoothPath } from "./charts";
 
 export type Api = <T>(action: string, payload?: Record<string, unknown>) => Promise<T>;
 export type Mutate = (fn: (c: Crm) => Crm) => void;
@@ -108,9 +109,194 @@ function SchedulePreview({ text }: { text: string }) {
   );
 }
 
+/* ============================== Dashboard học viên ============================== */
+
+const ICON = {
+  students: <path d="M10 3 2 7l8 4 8-4-8-4ZM5 9v4c0 1.4 2.2 2.8 5 2.8s5-1.4 5-2.8V9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />,
+  week: <path d="M4 5h12v11H4zM4 8.5h12M7.5 3v3M12.5 3v3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />,
+  check: <path d="m5 10.4 3.2 3.2L15 6.8" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />,
+  money: <path d="M10 3v14M13.5 6.5c-.6-1.2-1.9-1.8-3.5-1.8-2 0-3.3 1-3.3 2.5 0 3.6 7 1.9 7 5.4 0 1.6-1.5 2.6-3.7 2.6-1.8 0-3.2-.7-3.8-2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />,
+  debt: <path d="M10 4v7M10 14.5v.5" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />,
+  pen: <path d="M4 16h3l8.5-8.5-3-3L4 13v3ZM11 6l3 3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />,
+};
+
+function StudentsDashboard({ crm, onOpen, onOpenSession }: { crm: Crm; onOpen: (id: string) => void; onOpenSession: (s: Session) => void }) {
+  const now = nowVn();
+  const today = now.slice(0, 10);
+  const month = now.slice(0, 7);
+  const live = crm.sessions.filter((s) => s.status !== "CANCELLED");
+  const taught = (s: Session) => s.status === "PRESENT" || s.status === "ABSENT";
+  const rows = crm.students.map((s) => ({ s, st: statsOf(s, crm, now) }));
+  const active = rows.filter(({ s }) => s.status === "ACTIVE");
+
+  // Tuần này (Thứ Hai → Chủ nhật)
+  const monday = mondayOf(today);
+  const weekDays = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+  const weekCount = weekDays.map((d) => live.filter((s) => s.start.startsWith(d)).length);
+  const weekTotal = weekCount.reduce((a, b) => a + b, 0);
+  const weekDone = live.filter((s) => s.start.slice(0, 10) >= monday && s.start.slice(0, 10) <= weekDays[6] && taught(s)).length;
+
+  // 12 tuần gần nhất: số buổi đã dạy
+  const weeks = Array.from({ length: 12 }, (_, i) => {
+    const start = addDays(monday, (i - 11) * 7);
+    const end = addDays(start, 6);
+    const n = crm.sessions.filter((s) => taught(s) && s.start.slice(0, 10) >= start && s.start.slice(0, 10) <= end).length;
+    return { start, label: `${start.slice(8, 10)}/${start.slice(5, 7)}`, n };
+  });
+
+  // Chuyên cần: có mặt trên các buổi đã điểm danh (không tính buổi hủy)
+  const marked = crm.sessions.filter((s) => ["PRESENT", "EXCUSED", "ABSENT"].includes(s.status));
+  const present = marked.filter((s) => s.status === "PRESENT").length;
+  const attendance = marked.length ? present / marked.length : 0;
+
+  // Học phí
+  const months = Array.from({ length: 6 }, (_, i) => {
+    const d = new Date(`${month}-01T00:00:00Z`);
+    d.setUTCMonth(d.getUTCMonth() - (5 - i));
+    const key = d.toISOString().slice(0, 7);
+    return crm.payments.filter((p) => p.date.startsWith(key)).reduce((n, p) => n + (Number(p.amount) || 0), 0);
+  });
+  const debtors = rows.filter(({ s, st }) => s.status !== "DROPPED" && (st.debt || 0) > 0);
+  const debt = debtors.reduce((n, { st }) => n + (st.debt || 0), 0);
+  const overdue = crm.sessions.filter((s) => s.status === "SCHEDULED" && s.start < now);
+
+  // Biểu đồ đường
+  const W = 640;
+  const H = 220;
+  const pad = { l: 28, r: 12, t: 28, b: 28 };
+  const maxN = Math.max(2, Math.ceil(Math.max(...weeks.map((w) => w.n)) * 1.25));
+  const pts: [number, number][] = weeks.map((w, i) => [pad.l + (i * (W - pad.l - pad.r)) / (weeks.length - 1), pad.t + (1 - w.n / maxN) * (H - pad.t - pad.b)]);
+  const peak = weeks.reduce((best, w, i) => (w.n > weeks[best].n ? i : best), 0);
+  const ticks = [...new Set([0, Math.round(maxN / 2), maxN])];
+  const labelX = (x: number) => Math.min(Math.max(x, pad.l + 36), W - pad.r - 36);
+
+  const todayList = live.filter((s) => s.start.startsWith(today)).sort((a, b) => a.start.localeCompare(b.start));
+  const progress = [...active].sort((a, b) => a.st.remaining - b.st.remaining).slice(0, 6);
+
+  return (
+    <div className="space-y-5">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4">
+        <KpiCard label="Học viên đang học" value={active.length} unit="học viên" tint="bg-wine text-white" icon={ICON.students}>
+          <MiniBars values={weeks.map((w) => w.n)} />
+        </KpiCard>
+        <KpiCard label="Buổi dạy tuần này" value={weekTotal} unit={`buổi, xong ${weekDone}`} tint="bg-amber-400 text-white" icon={ICON.week}>
+          <MiniBars values={weekCount} color="bg-amber-400" />
+        </KpiCard>
+        <KpiCard label="Tỷ lệ chuyên cần" value={marked.length ? `${Math.round(attendance * 100)}%` : "—"} tint="bg-emerald-500 text-white" icon={ICON.check}>
+          <div className="flex items-center gap-3">
+            <Ring value={attendance} />
+            <span className="text-xs leading-snug text-ink-soft">Có mặt trên {marked.length} buổi đã điểm danh</span>
+          </div>
+        </KpiCard>
+        <KpiCard label="Thực thu tháng này" value={vndShort(months[5])} tint="bg-emerald-600 text-white" icon={ICON.money}>
+          <MiniBars values={months} color="bg-emerald-500" />
+        </KpiCard>
+        <KpiCard label="Còn phải thu" value={vndShort(debt)} unit={`${debtors.length} học viên`} tint="bg-red-500 text-white" icon={ICON.debt} />
+        <KpiCard label="Chưa điểm danh" value={overdue.length} unit="buổi" tint="bg-indigo-500 text-white" icon={ICON.pen} />
+      </div>
+
+      <section className="glass-strong rounded-[1.5rem] p-4 md:p-6">
+        <div className="flex items-center justify-between">
+          <h2 className="font-bold">Buổi đã dạy 12 tuần gần nhất</h2>
+          <span className="glass-chip rounded-full px-3 py-1 text-xs font-semibold">Theo tuần</span>
+        </div>
+        <svg viewBox={`0 0 ${W} ${H}`} className="mt-3 h-auto w-full" role="img" aria-label={`Số buổi đã dạy mỗi tuần trong 12 tuần, nhiều nhất ${weeks[peak].n} buổi tuần ${weeks[peak].label}`}>
+          <defs>
+            <linearGradient id="area-taught" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="#9F1239" stopOpacity="0.22" />
+              <stop offset="1" stopColor="#9F1239" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          {ticks.map((t) => {
+            const y = pad.t + (1 - t / maxN) * (H - pad.t - pad.b);
+            return (
+              <g key={t}>
+                <line x1={pad.l} x2={W - pad.r} y1={y} y2={y} stroke="#efd9d6" strokeDasharray="3 4" />
+                <text x={pad.l - 8} y={y + 4} textAnchor="end" fontSize="11" fill="#8a7a7c">
+                  {t}
+                </text>
+              </g>
+            );
+          })}
+          <path d={`${smoothPath(pts)} L${pts[pts.length - 1][0]},${H - pad.b} L${pts[0][0]},${H - pad.b} Z`} fill="url(#area-taught)" />
+          <path d={smoothPath(pts)} fill="none" stroke="#9F1239" strokeWidth="3" strokeLinecap="round" />
+          {weeks[peak].n > 0 && (
+            <g>
+              <circle cx={pts[peak][0]} cy={pts[peak][1]} r="6" fill="#9F1239" stroke="#fff" strokeWidth="3" />
+              <rect x={labelX(pts[peak][0]) - 34} y={pts[peak][1] - 34} width="68" height="22" rx="11" fill="#fff" stroke="#9F1239" />
+              <text x={labelX(pts[peak][0])} y={pts[peak][1] - 19} textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#9F1239">
+                {weeks[peak].n} buổi
+              </text>
+            </g>
+          )}
+          {weeks.map((w, i) =>
+            i % 2 === 1 || i === 0 ? (
+              <text key={w.start} x={pts[i][0]} y={H - 6} textAnchor={i === weeks.length - 1 ? "end" : i === 0 ? "start" : "middle"} fontSize="11" fill="#8a7a7c">
+                {w.label}
+              </text>
+            ) : null,
+          )}
+        </svg>
+      </section>
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <section className="glass-strong rounded-[1.5rem] p-4 md:p-6">
+          <h2 className="font-bold">Lịch dạy hôm nay</h2>
+          <ul className="mt-3 divide-y divide-rose-line/70">
+            {todayList.length ? (
+              todayList.map((s) => {
+                const st = crm.students.find((x) => x.studentId === s.studentId);
+                return (
+                  <li key={s.sessionId}>
+                    <button type="button" onClick={() => onOpenSession(s)} className="flex w-full items-center gap-3 py-2.5 text-left hover:text-wine">
+                      <span className="grid h-11 w-14 shrink-0 place-items-center rounded-xl bg-blush text-sm font-bold tabular-nums text-wine">{timeLabel(s.start)}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-semibold">{s.studentName}</span>
+                        <span className="block truncate text-xs text-ink-soft">{[st?.course, s.topic].filter(Boolean).join(" · ") || `${s.duration} phút`}</span>
+                      </span>
+                      <Badge className={SESSION_STATUS_STYLE[s.status]}>{SESSION_STATUS_LABEL[s.status]}</Badge>
+                    </button>
+                  </li>
+                );
+              })
+            ) : (
+              <li className="py-2.5 text-sm text-ink-soft">Hôm nay không có buổi dạy.</li>
+            )}
+          </ul>
+        </section>
+
+        <section className="glass-strong rounded-[1.5rem] p-4 md:p-6">
+          <h2 className="font-bold">Tiến độ khóa học</h2>
+          <ul className="mt-3 space-y-3.5">
+            {progress.length ? (
+              progress.map(({ s, st }) => (
+                <li key={s.studentId}>
+                  <button type="button" onClick={() => onOpen(s.studentId)} className="block w-full text-left hover:text-wine">
+                    <span className="flex items-baseline justify-between gap-3 text-sm">
+                      <span className="truncate font-semibold">{s.name}</span>
+                      <span className={`shrink-0 tabular-nums ${st.remaining <= 3 ? "font-semibold text-wine" : "text-ink-soft"}`}>
+                        {st.used}/{s.totalSessions || "?"} · còn {st.remaining}
+                      </span>
+                    </span>
+                    <span className="mt-1.5 block">
+                      <Progress value={st.progress} tone={st.remaining <= 3 ? "bg-wine" : "bg-[#cf4f75]"} />
+                    </span>
+                  </button>
+                </li>
+              ))
+            ) : (
+              <li className="text-sm text-ink-soft">Chưa có học viên đang học.</li>
+            )}
+          </ul>
+        </section>
+      </div>
+    </div>
+  );
+}
+
 /* ============================== Danh sách học viên ============================== */
 
-export function StudentsPanel({ crm, onOpen, onNew, onImport, importing, demo }: { crm: Crm; onOpen: (id: string) => void; onNew: () => void; onImport: () => void; importing: boolean; demo: boolean }) {
+export function StudentsPanel({ crm, onOpen, onOpenSession, onNew, onImport, importing, demo }: { crm: Crm; onOpen: (id: string) => void; onOpenSession: (s: Session) => void; onNew: () => void; onImport: () => void; importing: boolean; demo: boolean }) {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("ACTIVE");
   const now = nowVn();
@@ -131,14 +317,13 @@ export function StudentsPanel({ crm, onOpen, onNew, onImport, importing, demo }:
     })
     .sort((a, b) => (a.st.next?.start || "9999").localeCompare(b.st.next?.start || "9999") || a.s.name.localeCompare(b.s.name, "vi"));
 
-  const ending = rows.filter(({ s, st }) => s.status === "ACTIVE" && Number(s.totalSessions) > 0 && st.remaining <= 3);
-  const owing = rows.filter(({ s, st }) => s.status !== "DROPPED" && (st.debt || 0) > 0);
-  const overdue = rows.reduce((n, { st }) => n + st.overdue.length, 0);
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="border-l-4 border-wine pl-2.5 text-lg font-bold">Học viên</h2>
+      <StudentsDashboard crm={crm} onOpen={onOpen} onOpenSession={onOpenSession} />
+
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+        <h2 className="border-l-4 border-wine pl-2.5 text-lg font-bold">Danh sách học viên</h2>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={onImport} disabled={demo || importing} className="btn btn-ghost min-h-10 px-4 text-sm" title="Lấy hồ sơ, điểm danh và học phí mới nhất từ file FLUENT WITH ANNIE | HỆ THỐNG QUẢN LÝ HỌC VIÊN">
             <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true" className={importing ? "animate-spin" : ""}>
@@ -151,14 +336,6 @@ export function StudentsPanel({ crm, onOpen, onNew, onImport, importing, demo }:
           </button>
         </div>
       </div>
-
-      {(ending.length > 0 || owing.length > 0 || overdue > 0) && (
-        <div className="grid gap-3 md:grid-cols-3">
-          <AlertCard tone="amber" title="Chưa điểm danh" value={`${overdue} buổi`} text="Buổi đã qua nhưng chưa ghi có mặt/vắng." />
-          <AlertCard tone="wine" title="Sắp hết khóa" value={`${ending.length} học viên`} text={ending.length ? ending.map(({ s, st }) => `${s.name} (còn ${st.remaining})`).join(", ") : "Chưa có ai."} />
-          <AlertCard tone="red" title="Còn nợ học phí" value={vnd(owing.reduce((n, { st }) => n + (st.debt || 0), 0))} text={`${owing.length} học viên`} />
-        </div>
-      )}
 
       <div className="grid gap-3 md:grid-cols-[1fr_auto]">
         <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm tên, số điện thoại, khóa học…" className="field" aria-label="Tìm học viên" />
@@ -217,17 +394,6 @@ export function StudentsPanel({ crm, onOpen, onNew, onImport, importing, demo }:
           {crm.students.length ? "Không có học viên nào khớp bộ lọc." : "Chưa có học viên. Bấm “Thêm học viên”, chuyển từ khách đăng ký học thử, hoặc nhập từ file quản lý cũ."}
         </p>
       )}
-    </div>
-  );
-}
-
-function AlertCard({ tone, title, value, text }: { tone: "amber" | "wine" | "red"; title: string; value: string; text: string }) {
-  const t = { amber: "border-amber-200 bg-amber-50/90", wine: "border-wine/15 bg-blush/80", red: "border-red-200 bg-red-50/90" }[tone];
-  return (
-    <div className={`rounded-[1.25rem] border p-4 ${t}`}>
-      <p className="text-sm font-semibold text-ink-soft">{title}</p>
-      <p className="mt-1 text-xl font-extrabold tracking-[-0.01em] tabular-nums">{value}</p>
-      <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-soft">{text}</p>
     </div>
   );
 }
