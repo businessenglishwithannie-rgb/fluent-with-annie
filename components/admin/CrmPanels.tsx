@@ -738,7 +738,7 @@ function StudentForm({ student, api, demo, mutate, setMsg, onCreated }: { studen
     course: student?.course || "",
     status: student?.status || "ACTIVE",
     totalSessions: String(student?.totalSessions ?? 24),
-    fee: student ? (Number(student.fee) ? Number(student.fee).toLocaleString("vi-VN") : "") : "7.200.000",
+    fee: student ? (Number(student.fee) ? Number(student.fee).toLocaleString("vi-VN") : "") : "9.600.000",
     startDate: student?.startDate?.slice(0, 10) || "",
     endDate: student?.endDate?.slice(0, 10) || "",
     schedule: student?.schedule || "",
@@ -800,7 +800,7 @@ function StudentForm({ student, api, demo, mutate, setMsg, onCreated }: { studen
           </select>
         </Field>
         <Field label="Học phí khóa (VNĐ)">
-          <input inputMode="numeric" value={f.fee} onChange={set("fee")} className="field tabular-nums" placeholder="7.200.000" />
+          <input inputMode="numeric" value={f.fee} onChange={set("fee")} className="field tabular-nums" placeholder="9.600.000" />
         </Field>
         <Field label="Số buổi của khóa">
           <input inputMode="numeric" value={f.totalSessions} onChange={set("totalSessions")} className="field tabular-nums" />
@@ -1471,7 +1471,7 @@ export function FinancePanel({ crm, onOpenStudent }: { crm: Crm; onOpenStudent: 
 /* ============================== Chuyển khách đăng ký thành học viên ============================== */
 
 export function ConvertLeadDialog({ lead, api, demo, onClose, onDone }: { lead: Lead; api: Api; demo: boolean; onClose: () => void; onDone: (r: { student: Student; payment: Payment | null; lead: Lead }) => void }) {
-  const [f, setF] = useState({ course: "Business English Coaching 1-1", fee: "7.200.000", totalSessions: "24", startDate: nowVn().slice(0, 10), schedule: "", amount: "", method: "Chuyển khoản" });
+  const [f, setF] = useState({ course: "Business English Coaching 1-1", fee: "9.600.000", totalSessions: "24", startDate: nowVn().slice(0, 10), schedule: "", amount: "", method: "Chuyển khoản" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   async function submit(e: FormEvent) {

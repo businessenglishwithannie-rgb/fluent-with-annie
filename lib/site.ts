@@ -12,5 +12,5 @@ export const zaloUrl = (phone: string) => (phone ? `https://zalo.me/${phone.repl
 
 export const formatVnd = (n: number) => `${n.toLocaleString("vi-VN")}đ`;
 
-export const PRICE_PER_HOUR = 300000;
+export const PRICE_PER_HOUR = 400000;
 export const SESSIONS = 24;

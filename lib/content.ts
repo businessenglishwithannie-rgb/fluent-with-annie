@@ -127,7 +127,7 @@ export const faqs = [
   },
   {
     q: "Học phí là bao nhiêu?",
-    a: "Học phí 300.000đ/giờ. Lộ trình tham khảo 24 buổi × 60 phút có tổng học phí 7.200.000đ. Kiểm tra đầu vào và buổi học đầu tiên được miễn phí. Hình thức thanh toán Annie sẽ trao đổi cụ thể khi tư vấn.",
+    a: "Học phí 400.000đ/giờ. Lộ trình tham khảo 24 buổi × 60 phút có tổng học phí 9.600.000đ. Kiểm tra đầu vào và buổi học đầu tiên được miễn phí. Hình thức thanh toán Annie sẽ trao đổi cụ thể khi tư vấn.",
   },
   {
     q: "Sau 24 buổi, tôi có thể đạt được những gì?",
