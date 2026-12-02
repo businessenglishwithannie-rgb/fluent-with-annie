@@ -33,14 +33,14 @@ Trạng thái khách hàng: `NEW → CONTACTED → TRIAL_BOOKED → TRIAL_COMPLE
 
 | Tính năng | Tình trạng | Cần làm |
 | --- | --- | --- |
-| Website 12 phần, mobile, SEO | Đã chạy | Thêm ảnh thật của Annie (mục 3) |
-| Form đăng ký → Google Sheet, email | **Chưa kết nối** | Cài backend (mục 1) rồi điền `apiUrl` (mục 2) |
+| Website, mobile, SEO, ảnh thật của Annie | Đã chạy | |
+| Form đăng ký → Google Sheet, email | Đã kết nối | Đặt mật khẩu admin (mục 1, bước 7) |
 | Trang /admin | Xem thử được với dữ liệu mẫu | Cần backend + mật khẩu admin |
 | Lịch học thử Google Calendar + Meet | **Chưa kết nối** | Có sẵn trong backend, bật Calendar API (mục 1, bước 4) |
 | Nút Zalo nổi | Ẩn cho đến khi có số | Điền số Zalo trong /admin > Cài đặt |
 | Meta Pixel, GA4, GTM, TikTok Pixel | **Chưa kết nối** | Điền ID (mục 5) |
 | Meta Conversions API | **Chưa kết nối** | Điền Pixel ID + token trong /admin > Cài đặt |
-| Feedback học viên | Đang ẩn | Chỉ hiện khi thêm feedback thật (mục 4) |
+| Kết quả học viên (video) | Đang hiện khung chờ | Tải video thật lên (mục 4) |
 
 ---
 
@@ -85,25 +85,38 @@ Website đang để khung chờ ảnh, không dùng ảnh AI hay ảnh người 
 
 Nên nén ảnh dưới 300 KB (ví dụ bằng https://squoosh.app, chọn WebP) để trang tải nhanh.
 
-## 4. Thêm feedback học viên thật
+## 4. Thêm video kết quả học viên
 
-Chỉ thêm feedback thật và đã được học viên đồng ý. Sửa file [`data/testimonials.json`](data/testimonials.json):
+Phần **"Kết quả của học viên"** đang hiện 4 khung "Video học viên – sắp cập nhật". Khi có video thật, khung chờ tự biến mất. Chỉ đăng video, lời nhận xét đã được học viên đồng ý.
+
+**Cách 1 – Tải video lên thẳng (nhanh nhất, video dưới 25 MB):**
+Trên GitHub vào thư mục `public/videos` > **Add file > Upload files**, kéo video vào, đặt tên `hoc-vien-1.mp4`, `hoc-vien-2.mp4`… > **Commit changes**. Khoảng 2 phút sau video hiện trên web. Nên quay dọc 9:16, nén nhỏ bằng CapCut (xuất 720p).
+
+**Cách 2 – Dùng link (video dài, dung lượng lớn):** đăng video lên TikTok, YouTube (Shorts) hoặc Facebook rồi dán link vào file [`data/testimonials.json`](data/testimonials.json).
+
+**Thêm tên, nghề, kết quả cho từng video:** sửa file [`data/testimonials.json`](data/testimonials.json):
 
 ```json
 [
   {
-    "type": "text",
+    "video": "hoc-vien-1.mp4",
     "name": "Chị Lan",
     "role": "Kế toán trưởng",
-    "quote": "Lời học viên nói, giữ nguyên văn.",
-    "story": "Câu chuyện tiến bộ (không bắt buộc)."
+    "result": "Tự tin họp với sếp nước ngoài",
+    "quote": "Lời học viên nói, giữ nguyên văn."
   },
-  { "type": "image", "name": "Anh Minh", "image": "/images/feedback/minh.webp" },
-  { "type": "video", "name": "Chị Hà", "video": "https://www.youtube.com/embed/MA-VIDEO" }
+  { "video": "https://www.tiktok.com/@fluentwithannie/video/1234567890", "name": "Anh Minh", "role": "Kỹ sư IT" },
+  { "video": "https://www.youtube.com/shorts/MA-VIDEO", "name": "Chị Hà" },
+  { "image": "feedback-ha.webp", "name": "Chị Hà", "quote": "Ảnh chụp tin nhắn feedback" },
+  { "quote": "Lời đánh giá dạng chữ.", "name": "Anh Tuấn", "result": "Qua phỏng vấn công ty Nhật" }
 ]
 ```
 
-Ảnh feedback đặt trong `public/images/feedback/`. Khi file là `[]`, khu vực feedback tự ẩn.
+- `video`: tên file trong `public/videos` hoặc link TikTok/YouTube/Facebook.
+- `poster` (không bắt buộc): ảnh bìa cho video, đặt trong `public/images`.
+- `image`: ảnh chụp feedback, đặt trong `public/images`.
+- Video có trong `public/videos` mà không khai báo vẫn tự hiện, chỉ không có tên.
+- Thứ tự trên web theo thứ tự trong file.
 
 ## 5. Tracking quảng cáo
 

@@ -61,8 +61,8 @@ export default function Hero() {
                 <img
                   src={cutout}
                   alt="Coach Annie, giảng viên Business English của Fluent with Annie"
-                  width={473}
-                  height={929}
+                  width={679}
+                  height={1100}
                   fetchPriority="high"
                   decoding="async"
                   className="absolute bottom-0 left-1/2 h-[104%] w-auto max-w-none -translate-x-[46%] drop-shadow-[0_20px_30px_rgb(59_7_23/0.35)]"

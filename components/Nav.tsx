@@ -8,6 +8,7 @@ const links = [
   { href: "#ve-annie", label: "Về Annie" },
   { href: "#khoa-hoc", label: "Khóa học" },
   { href: "#lo-trinh", label: "Lộ trình" },
+  { href: "#ket-qua", label: "Học viên" },
   { href: "#hoc-phi", label: "Học phí" },
   { href: "#faq", label: "FAQ" },
 ];

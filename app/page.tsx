@@ -11,7 +11,7 @@ import Pains from "@/components/Pains";
 import Pricing from "@/components/Pricing";
 import Programs from "@/components/Programs";
 import Roadmap from "@/components/Roadmap";
-import Testimonials from "@/components/Testimonials";
+import Results from "@/components/Results";
 import TrialForm from "@/components/TrialForm";
 import { findImage } from "@/components/Portrait";
 import { faqs } from "@/lib/content";
@@ -68,7 +68,7 @@ export default function Home() {
         <Programs />
         <Roadmap />
         <Experience />
-        <Testimonials />
+        <Results />
         <Pricing />
         <TrialForm contactImage={findImage("annie-contact")} avatar={findImage("annie-avatar")} />
         <Faq />
