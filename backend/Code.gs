@@ -2059,7 +2059,9 @@ function calendarSync_() {
   try {
     const runAt = new Date();
     const last = prop_('CAL_LAST_SYNC');
-    const updatedMin = last ? new Date(new Date(last).getTime() - 2 * 60000) : new Date(runAt.getTime() - 30 * 864e5);
+    // Google chỉ cho xem thay đổi trong khoảng ~2–3 tuần gần nhất
+    const floor = runAt.getTime() - 14 * 864e5;
+    const updatedMin = new Date(Math.max(floor, last ? new Date(last).getTime() - 2 * 60000 : floor));
     const windowStart = runAt.getTime() - 30 * 864e5;
 
     const events = [];
