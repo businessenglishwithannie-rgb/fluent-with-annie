@@ -42,7 +42,7 @@ export default function Footer() {
             {c.zaloLink && (
               <li>
                 <a href={c.zaloLink} target="_blank" rel="noopener" className="hover:text-cream" onClick={() => track("Contact", { method: "zalo" })}>
-                  Zalo: {c.zaloPhone}
+                  Zalo: {c.zaloPhone.replace(/^(\d{4})(\d{3})(\d+)$/, "$1 $2 $3")}
                 </a>
               </li>
             )}
@@ -70,7 +70,16 @@ export default function Footer() {
           </ul>
         </div>
       </div>
-      <div className="mt-12 border-t border-cream/10 pt-6 text-sm text-cream/50">© {year} Fluent with Annie.</div>
+      <div className="mt-12 flex flex-wrap items-center justify-between gap-4 border-t border-cream/10 pt-6 text-sm text-cream/50">
+        <span>© {year} Fluent with Annie.</span>
+        <a href={asset("/admin/")} rel="nofollow" className="inline-flex items-center gap-2 rounded-full border border-cream/20 px-4 py-2 font-semibold text-cream/80 transition-colors hover:bg-white/10 hover:text-cream">
+          <svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true">
+            <rect x="4" y="9" width="12" height="9" rx="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+            <path d="M7 9V6.5a3 3 0 0 1 6 0V9" fill="none" stroke="currentColor" strokeWidth="1.8" />
+          </svg>
+          Đăng nhập quản trị
+        </a>
+      </div>
       </div>
     </footer>
   );
