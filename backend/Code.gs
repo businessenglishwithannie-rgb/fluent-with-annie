@@ -134,6 +134,8 @@ function doPost(e) {
         return json_(adminPaymentDelete_(body));
       case 'adminSyncCalendar':
         return json_(adminSyncCalendar_());
+      case 'adminCalendarSync':
+        return json_(Object.assign({ ok: true }, calendarSync_(), { crm: adminCrm_() }));
       case 'adminDigest':
         return json_(adminDigest_(body));
       case 'adminImportLegacy':
@@ -1806,6 +1808,8 @@ function digestStatus_() {
     hour: DIGEST_HOUR,
     email: prop_('NOTIFY_EMAIL') || CONFIG.DEFAULT_NOTIFY_EMAIL,
     studentReminders: fns.indexOf('sendStudentReminders') >= 0,
+    calendarSync: fns.indexOf('calendarSync') >= 0,
+    lastCalendarSync: prop_('CAL_LAST_SYNC_AT') || '',
     reminderMinutes: REMINDER_MINUTES,
   };
 }
@@ -1907,6 +1911,7 @@ function setDigest_(on) {
 }
 
 function adminDigest_(body) {
+  if (body.calendarSync !== undefined) return { ok: true, digest: setCalendarSync_(!!body.calendarSync) };
   if (body.studentReminders !== undefined) return { ok: true, digest: setStudentReminders_(!!body.studentReminders) };
   if (body.test) {
     sendDailyDigest();
@@ -2016,6 +2021,151 @@ function sendDailyDigest() {
   });
 }
 
+/* ============================== ĐỒNG BỘ GOOGLE CALENDAR → TRANG QUẢN TRỊ ==============================
+ * Annie thêm, dời hoặc xóa buổi học ngay trên Google Calendar → trang quản trị tự cập nhật.
+ * - Sự kiện đã gắn với 1 buổi học: đổi giờ → buổi học đổi giờ; xóa → buổi học chuyển "Đã hủy".
+ * - Sự kiện mới: gắn vào học viên nếu có link Meet riêng của học viên, hoặc tiêu đề có đúng họ tên học viên.
+ * Chạy ngay khi lịch thay đổi (trigger của Google Calendar) và mỗi giờ một lần để dự phòng.
+ */
+
+function setCalendarSync_(on) {
+  ScriptApp.getProjectTriggers().forEach(function (tr) {
+    if (tr.getHandlerFunction() === 'calendarSync') ScriptApp.deleteTrigger(tr);
+  });
+  if (on) {
+    const calId = CalendarApp.getDefaultCalendar().getId();
+    ScriptApp.newTrigger('calendarSync').forUserCalendar(calId).onEventUpdated().create();
+    ScriptApp.newTrigger('calendarSync').timeBased().everyHours(1).create();
+    calendarSync_();
+  }
+  return digestStatus_();
+}
+
+function enableCalendarSync() {
+  setCalendarSync_(true);
+  uiAlert_('Đã bật. Thêm, dời hoặc xóa buổi học trên Google Calendar thì trang quản trị tự cập nhật sau vài giây.');
+}
+
+/** Hàm cho trigger */
+function calendarSync() {
+  calendarSync_();
+}
+
+function calendarSync_() {
+  const summary = { linked: 0, moved: 0, cancelled: 0, created: 0 };
+  if (typeof Calendar === 'undefined') return summary;
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) return summary;
+  try {
+    const runAt = new Date();
+    const last = prop_('CAL_LAST_SYNC');
+    const updatedMin = last ? new Date(new Date(last).getTime() - 2 * 60000) : new Date(runAt.getTime() - 30 * 864e5);
+    const windowStart = runAt.getTime() - 30 * 864e5;
+
+    const events = [];
+    let pageToken;
+    do {
+      const res = Calendar.Events.list('primary', { updatedMin: updatedMin.toISOString(), showDeleted: true, singleEvents: true, maxResults: 250, pageToken: pageToken });
+      (res.items || []).forEach(function (ev) { events.push(ev); });
+      pageToken = res.nextPageToken;
+    } while (pageToken);
+
+    if (events.length) {
+      const t = tableRead_('sessions');
+      const byEvent = {};
+      t.rows.forEach(function (r) { if (r.calendarEventId) byEvent[stripCalId_(r.calendarEventId)] = r; });
+      const students = tableRead_('students').rows.filter(function (st) { return st.status !== 'DROPPED' && st.status !== 'COMPLETED'; });
+      const trialIds = {};
+      readLeads_(leadsSheet_()).forEach(function (l) { if (l.calendarEventId) trialIds[stripCalId_(l.calendarEventId)] = true; });
+
+      events.forEach(function (ev) {
+        const id = stripCalId_(ev.id);
+        if (trialIds[id]) return;
+        const sess = byEvent[id];
+        if (ev.status === 'cancelled') {
+          if (sess && sess.status === 'SCHEDULED') {
+            tableUpdate_('sessions', t, sess, { status: 'CANCELLED', calendarEventId: '', updatedAt: new Date() });
+            summary.cancelled++;
+          }
+          return;
+        }
+        if (!ev.start || !ev.start.dateTime) return; // bỏ sự kiện cả ngày
+        const start = new Date(ev.start.dateTime);
+        const end = ev.end && ev.end.dateTime ? new Date(ev.end.dateTime) : new Date(start.getTime() + 3600e3);
+        const duration = Math.max(15, Math.min(240, Math.round((end - start) / 60000)));
+
+        if (sess) {
+          const changes = {};
+          if (!(sess.start instanceof Date) || sess.start.getTime() !== start.getTime()) changes.start = start;
+          if (Number(sess.duration) !== duration) changes.duration = duration;
+          if (Object.keys(changes).length) {
+            changes.updatedAt = new Date();
+            tableUpdate_('sessions', t, sess, changes);
+            summary.moved++;
+          }
+          return;
+        }
+
+        if (start.getTime() < windowStart) return;
+        // Sự kiện do chính hệ thống tạo (đang chờ ghi mã sự kiện) thì không tạo trùng
+        if (/Mã học viên: HV-/.test(String(ev.description || ''))) return;
+        const st = matchStudent_(ev, students);
+        if (!st) return;
+        // Đã có buổi cùng giờ nhưng chưa gắn lịch → gắn vào
+        const same = t.rows.filter(function (r) {
+          return r.studentId === st.studentId && !r.calendarEventId && r.status !== 'CANCELLED' && r.start instanceof Date && Math.abs(r.start.getTime() - start.getTime()) < 6 * 3600e3 &&
+            Utilities.formatDate(r.start, CONFIG.TZ, 'yyyy-MM-dd') === Utilities.formatDate(start, CONFIG.TZ, 'yyyy-MM-dd');
+        })[0];
+        if (same) {
+          tableUpdate_('sessions', t, same, { calendarEventId: ev.id, start: start, duration: duration, updatedAt: new Date() });
+          byEvent[id] = same;
+          summary.linked++;
+          return;
+        }
+        const now = new Date();
+        const rec = tableAppend_('sessions', t, {
+          sessionId: nextSeq_('SESSION_SEQ', 'B-', 6),
+          studentId: st.studentId,
+          studentName: st.name,
+          start: start,
+          duration: duration,
+          status: 'SCHEDULED',
+          calendarEventId: ev.id,
+          createdAt: now,
+          updatedAt: now,
+        });
+        byEvent[id] = rec;
+        summary.created++;
+      });
+    }
+    PropertiesService.getScriptProperties().setProperties({ CAL_LAST_SYNC: runAt.toISOString(), CAL_LAST_SYNC_AT: Utilities.formatDate(runAt, CONFIG.TZ, "yyyy-MM-dd'T'HH:mm:ss") });
+    return summary;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Tìm học viên cho 1 sự kiện: link Meet riêng (chắc chắn nhất), rồi đến họ tên trong tiêu đề. */
+function matchStudent_(ev, students) {
+  const text = [ev.hangoutLink, ev.location, ev.description].filter(String).join(' ').toLowerCase();
+  const byMeet = students.filter(function (st) {
+    const code = String(st.meetLink || '').toLowerCase().match(/meet\.google\.com\/([a-z0-9-]+)/);
+    return code && text.indexOf(code[1]) >= 0;
+  });
+  if (byMeet.length === 1) return byMeet[0];
+  const title = ' ' + String(ev.summary || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ') + ' ';
+  const byName = students
+    .filter(function (st) {
+      const n = String(st.name || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+      return n.length >= 2 && title.indexOf(' ' + n + ' ') >= 0;
+    })
+    .sort(function (a, b) { return String(b.name).length - String(a.name).length; });
+  if (!byName.length) return null;
+  // "Sơn Tùng IT" khớp cả "Sơn Tùng": lấy tên dài nhất; còn lại hai tên khác nhau cùng độ dài thì bỏ qua
+  if (byName.length > 1 && String(byName[0].name).length === String(byName[1].name).length) return null;
+  return byName[0];
+}
+
 /* ============================== MENU TRONG GOOGLE SHEET ============================== */
 
 function onOpen() {
@@ -2030,6 +2180,7 @@ function onOpen() {
     .addItem('7. Gửi thử email lịch dạy hôm nay', 'sendDailyDigest')
     .addItem('8. Cập nhật link Meet lên Google Calendar', 'refreshMeetLinks')
     .addItem('9. Bật email nhắc học viên trước 30 phút', 'enableStudentReminders')
+    .addItem('10. Bật đồng bộ Google Calendar → trang quản trị', 'enableCalendarSync')
     .addToUi();
 }
 

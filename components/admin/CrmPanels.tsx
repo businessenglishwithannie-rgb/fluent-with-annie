@@ -1237,6 +1237,19 @@ function CalendarLink({ crm, api, demo, mutate }: { crm: Crm; api: Api; demo: bo
       mutate((c) => ({ ...c, digest: r.digest }));
       return on ? `Đã bật. Học viên có email sẽ nhận email nhắc khoảng ${r.digest.reminderMinutes || 30} phút trước mỗi buổi.` : "Đã tắt email nhắc học viên.";
     });
+  const setSync = (on: boolean) =>
+    run("csync", async () => {
+      const r = await api<{ digest: NonNullable<Crm["digest"]> }>("adminDigest", { calendarSync: on });
+      mutate((c) => ({ ...c, digest: r.digest }));
+      return on ? "Đã bật. Thêm, dời hoặc xóa buổi học trên Google Calendar thì trang này tự cập nhật." : "Đã tắt đồng bộ từ Google Calendar.";
+    });
+  const syncNow = () =>
+    run("cnow", async () => {
+      const r = await api<{ created: number; linked: number; moved: number; cancelled: number; crm: Crm }>("adminCalendarSync");
+      mutate(() => r.crm);
+      const parts = [r.created ? `thêm ${r.created} buổi` : "", r.linked ? `gắn ${r.linked} buổi` : "", r.moved ? `dời giờ ${r.moved} buổi` : "", r.cancelled ? `hủy ${r.cancelled} buổi` : ""].filter(Boolean);
+      return parts.length ? `Từ Google Calendar: ${parts.join(", ")}.` : "Trang quản trị đã khớp với Google Calendar.";
+    });
   const noEmail = crm.students.filter((s) => s.status === "ACTIVE" && !s.email);
   const test = () =>
     run("test", async () => {
@@ -1280,6 +1293,22 @@ function CalendarLink({ crm, api, demo, mutate }: { crm: Crm; api: Api; demo: bo
           </div>
         </div>
       </div>
+      <div className="mt-4 border-t border-rose-line/70 pt-4">
+        <h3 className="font-bold">Google Calendar → trang quản trị</h3>
+        <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+          {digest?.calendarSync ? "Đang bật. " : ""}Annie thêm, dời hoặc xóa buổi học ngay trên Google Calendar thì trang này tự cập nhật sau vài giây. Buổi mới được gắn đúng học viên nhờ link Meet riêng hoặc họ tên trong tiêu đề sự kiện.
+          {digest?.lastCalendarSync ? ` Lần đồng bộ gần nhất: ${timeLabel(digest.lastCalendarSync)} ${dayLabel(digest.lastCalendarSync.slice(0, 10))}.` : ""}
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" onClick={() => setSync(!digest?.calendarSync)} disabled={!!busy || demo || !digest} className={`btn min-h-10 px-4 text-sm ${digest?.calendarSync ? "btn-ghost" : "btn-primary"}`}>
+            {busy === "csync" ? "Đang lưu…" : digest?.calendarSync ? "Tắt đồng bộ" : "Bật đồng bộ"}
+          </button>
+          <button type="button" onClick={syncNow} disabled={!!busy || demo || !digest} className="btn btn-ghost min-h-10 px-4 text-sm">
+            {busy === "cnow" ? "Đang đồng bộ…" : "Đồng bộ ngay"}
+          </button>
+        </div>
+      </div>
+
       <div className="mt-4 border-t border-rose-line/70 pt-4">
         <h3 className="font-bold">Email nhắc học viên trước {digest?.reminderMinutes || 30} phút</h3>
         <p className="mt-1 text-sm leading-relaxed text-ink-soft">

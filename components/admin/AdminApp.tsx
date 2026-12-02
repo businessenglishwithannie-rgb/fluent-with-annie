@@ -12,7 +12,7 @@ import { nowVn, type Crm, type Session } from "./crm";
 import { BOOKED_OR_LATER, STATUSES, STATUS_LABEL, STATUS_STYLE, TRIALED_OR_LATER, type Lead, type Settings } from "./types";
 
 const TOKEN_KEY = "fwa_admin_token";
-const SLOW_ACTIONS = new Set(["adminImportLegacy", "adminSyncCalendar", "adminGenerateSessions", "adminDigest"]);
+const SLOW_ACTIONS = new Set(["adminCalendarSync", "adminImportLegacy", "adminSyncCalendar", "adminGenerateSessions", "adminDigest"]);
 
 type Tab = "overview" | "leads" | "students" | "schedule" | "finance" | "settings";
 
