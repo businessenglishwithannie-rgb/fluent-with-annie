@@ -1188,9 +1188,11 @@ function adminStudentSave_(body) {
       if (!rec) throw appError_('not_found', 'Không tìm thấy học viên ' + s.studentId + '.');
       const changes = cleanStudent_(s, false);
       changes.updatedAt = now;
+      const meetChanged = changes.meetLink !== undefined && changes.meetLink !== String(rec.meetLink || '');
       tableUpdate_('students', t, rec, changes);
       if (changes.name) renameInTables_(rec.studentId, changes.name);
-      return { ok: true, student: publicRow_('students', rec) };
+      const calendarUpdated = meetChanged && changes.meetLink ? updateMeetOnEvents_(rec) : 0;
+      return { ok: true, student: publicRow_('students', rec), calendarUpdated: calendarUpdated };
     }
     const rec = Object.assign(cleanStudent_(s, true), {
       studentId: nextSeq_('STUDENT_SEQ', 'HV-', 4),
@@ -1400,13 +1402,7 @@ function adminGenerateSessions_(body) {
 function addSessionToCalendar_(st, sess, notify) {
   const end = new Date(sess.start.getTime() + (Number(sess.duration) || 60) * 60000);
   const summary = 'Học 1-1: ' + st.name + ' (' + CONFIG.BRAND + ')';
-  const description = [
-    'Mã học viên: ' + st.studentId,
-    st.course ? 'Khóa học: ' + st.course : '',
-    st.phone ? 'SĐT: ' + st.phone : '',
-    sess.topic ? 'Chủ đề: ' + sess.topic : '',
-    st.meetLink ? 'Google Meet: ' + st.meetLink : '',
-  ].filter(String).join('\n');
+  const description = sessionDescription_(st, sess);
   const attendees = notify && st.email ? [{ email: st.email, displayName: st.name }] : [];
 
   if (typeof Calendar !== 'undefined') {
@@ -1443,6 +1439,34 @@ function addSessionToCalendar_(st, sess, notify) {
     sendInvites: attendees.length > 0,
   });
   sess.calendarEventId = ev.getId();
+}
+
+function sessionDescription_(st, sess) {
+  return [
+    st.meetLink ? 'Google Meet: ' + st.meetLink : '',
+    'Mã học viên: ' + st.studentId,
+    st.course ? 'Khóa học: ' + st.course : '',
+    st.phone ? 'SĐT: ' + st.phone : '',
+    sess.topic ? 'Chủ đề: ' + sess.topic : '',
+  ].filter(String).join('\n');
+}
+
+/** Đổi link Meet riêng của học viên → cập nhật các buổi sắp tới đã có trên Google Calendar. */
+function updateMeetOnEvents_(st) {
+  if (typeof Calendar === 'undefined') return 0;
+  const now = Date.now();
+  let n = 0;
+  tableRead_('sessions').rows.forEach(function (sess) {
+    if (sess.studentId !== st.studentId || !sess.calendarEventId || sess.status !== 'SCHEDULED') return;
+    if (!(sess.start instanceof Date) || sess.start.getTime() < now) return;
+    try {
+      Calendar.Events.patch({ location: st.meetLink, description: sessionDescription_(st, sess) }, 'primary', stripCalId_(sess.calendarEventId), { sendUpdates: 'none' });
+      n++;
+    } catch (err) {
+      logError_('updateMeetOnEvents', err);
+    }
+  });
+  return n;
 }
 
 function moveCalendarEvent_(sess) {
@@ -1557,6 +1581,9 @@ function adminImportLegacy_(body) {
     const ed = dayOf_(kv['Ngày kết thúc dự kiến']);
     if (ed) prof.endDate = ed;
     if (kv['Lịch học cố định']) prof.schedule = kv['Lịch học cố định'];
+    const meetKey = Object.keys(kv).filter(function (k) { return /meet/i.test(k); })[0];
+    const meetVal = meetKey ? String(kv[meetKey]).match(/(https:\/\/)?meet\.google\.com\/[a-z0-9-]+/i) : null;
+    if (meetVal) prof.meetLink = /^https/.test(meetVal[0]) ? meetVal[0] : 'https://' + meetVal[0];
 
     let studentId = byKey[key];
     try {

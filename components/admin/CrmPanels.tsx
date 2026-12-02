@@ -296,7 +296,7 @@ function StudentsDashboard({ crm, onOpen, onOpenSession }: { crm: Crm; onOpen: (
 
 /* ============================== Danh sách học viên ============================== */
 
-export function StudentsPanel({ crm, onOpen, onOpenSession, onNew, onImport, importing, demo }: { crm: Crm; onOpen: (id: string) => void; onOpenSession: (s: Session) => void; onNew: () => void; onImport: () => void; importing: boolean; demo: boolean }) {
+export function StudentsPanel({ crm, api, mutate, onOpen, onOpenSession, onNew, onImport, importing, demo }: { crm: Crm; api: Api; mutate: Mutate; onOpen: (id: string) => void; onOpenSession: (s: Session) => void; onNew: () => void; onImport: () => void; importing: boolean; demo: boolean }) {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("ACTIVE");
   const now = nowVn();
@@ -357,7 +357,8 @@ export function StudentsPanel({ crm, onOpen, onOpenSession, onNew, onImport, imp
       {filtered.length ? (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {filtered.map(({ s, st }) => (
-            <button key={s.studentId} type="button" onClick={() => onOpen(s.studentId)} className="glass-strong flex flex-col rounded-[1.5rem] p-4 text-left transition-transform hover:-translate-y-0.5 md:p-5">
+            <div key={s.studentId} className="glass-strong flex flex-col rounded-[1.5rem] transition-transform hover:-translate-y-0.5">
+            <button type="button" onClick={() => onOpen(s.studentId)} className="flex flex-1 flex-col rounded-t-[1.5rem] p-4 pb-3 text-left md:p-5 md:pb-3">
               <span className="flex items-start justify-between gap-3">
                 <span className="min-w-0">
                   <span className="block truncate text-[1.0625rem] font-bold">{s.name}</span>
@@ -387,12 +388,107 @@ export function StudentsPanel({ crm, onOpen, onOpenSession, onNew, onImport, imp
               </span>
               <span className="mt-3 text-sm text-ink-soft">{st.next ? <>Buổi tới: <b className="text-ink">{sessionLabel(st.next.start)}</b></> : s.schedule ? `Lịch: ${s.schedule}` : "Chưa có lịch học"}</span>
             </button>
+            <MeetRow student={s} api={api} demo={demo} mutate={mutate} />
+            </div>
           ))}
         </div>
       ) : (
         <p className="glass-strong rounded-[1.5rem] p-8 text-center text-ink-soft">
           {crm.students.length ? "Không có học viên nào khớp bộ lọc." : "Chưa có học viên. Bấm “Thêm học viên”, chuyển từ khách đăng ký học thử, hoặc nhập từ file quản lý cũ."}
         </p>
+      )}
+    </div>
+  );
+}
+
+/** "abc-defg-hij" hoặc "meet.google.com/abc-defg-hij" → "https://meet.google.com/abc-defg-hij" */
+export function normalizeMeet(v: string): string {
+  const t = v.trim();
+  if (!t) return "";
+  const code = t.match(/^([a-z]{3}-[a-z]{4}-[a-z]{3})$/i);
+  if (code) return `https://meet.google.com/${code[1].toLowerCase()}`;
+  if (/^meet\.google\.com\//i.test(t)) return `https://${t}`;
+  return t;
+}
+
+function MeetRow({ student, api, demo, mutate }: { student: Student; api: Api; demo: boolean; mutate: Mutate }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(student.meetLink || "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [copied, setCopied] = useState(false);
+  const link = student.meetLink;
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    const v = normalizeMeet(value);
+    if (v && !/^https:\/\/meet\.google\.com\/[a-z0-9-]+/i.test(v)) {
+      setErr("Dán link dạng https://meet.google.com/abc-defg-hij");
+      return;
+    }
+    setBusy(true);
+    setErr("");
+    try {
+      const r = await api<{ student: Student; calendarUpdated?: number }>("adminStudentSave", { student: { studentId: student.studentId, meetLink: v } });
+      mutate((c) => ({ ...c, students: c.students.map((x) => (x.studentId === r.student.studentId ? r.student : x)) }));
+      setEditing(false);
+    } catch (e2) {
+      setErr(errText(e2));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* trình duyệt chặn sao chép */
+    }
+  }
+
+  if (editing)
+    return (
+      <form onSubmit={save} className="border-t border-rose-line/70 px-4 py-3 md:px-5">
+        <label className="block text-xs font-semibold text-ink-soft" htmlFor={`meet-${student.studentId}`}>
+          Link Google Meet riêng của {student.name}
+        </label>
+        <div className="mt-1.5 flex gap-2">
+          <input id={`meet-${student.studentId}`} value={value} onChange={(e) => setValue(e.target.value)} placeholder="https://meet.google.com/abc-defg-hij" className="field min-h-10 flex-1 py-2 text-sm" autoFocus />
+          <button className="btn btn-primary min-h-10 px-4 text-sm" disabled={busy || demo}>
+            {busy ? "…" : "Lưu"}
+          </button>
+        </div>
+        {err && <p className="mt-1.5 text-xs font-medium text-[#b4320c]">{err}</p>}
+        <button type="button" onClick={() => { setEditing(false); setValue(link || ""); setErr(""); }} className="mt-1.5 text-xs font-semibold text-ink-soft hover:text-ink">
+          Thôi
+        </button>
+      </form>
+    );
+
+  return (
+    <div className="flex items-center gap-2 border-t border-rose-line/70 px-4 py-2.5 md:px-5">
+      <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true" className={link ? "shrink-0 text-emerald-600" : "shrink-0 text-ink-soft/60"}>
+        <rect x="2.5" y="5" width="10.5" height="10" rx="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+        <path d="m13 9 4.5-2.5v7L13 11" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+      </svg>
+      {link ? (
+        <>
+          <a href={link} target="_blank" rel="noopener" className="min-w-0 flex-1 truncate text-sm font-semibold tabular-nums text-wine hover:underline" title={`Mở ${link}`}>
+            {link.replace(/^https:\/\/(meet\.google\.com\/)?/, "") || link}
+          </a>
+          <button type="button" onClick={copy} className="rounded-full px-2.5 py-1 text-xs font-semibold text-ink-soft hover:bg-blush hover:text-wine">
+            {copied ? "Đã chép" : "Chép"}
+          </button>
+          <button type="button" onClick={() => setEditing(true)} className="rounded-full px-2.5 py-1 text-xs font-semibold text-ink-soft hover:bg-blush hover:text-wine" aria-label={`Sửa link Meet của ${student.name}`}>
+            Sửa
+          </button>
+        </>
+      ) : (
+        <button type="button" onClick={() => setEditing(true)} className="flex-1 text-left text-sm font-semibold text-ink-soft hover:text-wine">
+          + Thêm link Google Meet
+        </button>
       )}
     </div>
   );
@@ -658,7 +754,7 @@ function StudentForm({ student, api, demo, mutate, setMsg, onCreated }: { studen
     setBusy(true);
     setMsg(null);
     try {
-      const r = await api<{ student: Student }>("adminStudentSave", { student: { ...f, studentId: student?.studentId } });
+      const r = await api<{ student: Student }>("adminStudentSave", { student: { ...f, meetLink: normalizeMeet(f.meetLink), studentId: student?.studentId } });
       mutate((c) => ({ ...c, students: student ? c.students.map((s) => (s.studentId === r.student.studentId ? r.student : s)) : [...c.students, r.student] }));
       setMsg({ type: "ok", text: student ? "Đã lưu thông tin học viên." : `Đã thêm học viên ${r.student.studentId}.` });
       if (!student) setTimeout(onCreated, 600);
@@ -723,7 +819,7 @@ function StudentForm({ student, api, demo, mutate, setMsg, onCreated }: { studen
         <Field label="Thời lượng (phút)">
           <input inputMode="numeric" value={f.duration} onChange={set("duration")} className="field tabular-nums" />
         </Field>
-        <Field label="Link Google Meet" hint="Để trống: hệ thống tự tạo khi tạo lịch trên Google Calendar.">
+        <Field label="Link Google Meet riêng" hint="Dán link phòng Meet của học viên này. Lịch trên Google Calendar sẽ dùng link này. Để trống thì hệ thống tự tạo khi xếp lịch.">
           <input value={f.meetLink} onChange={set("meetLink")} className="field" placeholder="https://meet.google.com/…" />
         </Field>
       </div>

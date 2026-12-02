@@ -295,7 +295,7 @@ function Console({ token, demo, onLogout }: { token: string | null; demo: boolea
             ) : tab === "leads" ? (
               <LeadsTable leads={leads} onOpen={setOpenId} query={query} setQuery={setQuery} />
             ) : tab === "students" ? (
-              <StudentsPanel crm={crm} onOpen={setOpenStudent} onOpenSession={setOpenSession} onNew={() => setOpenStudent("new")} onImport={importLegacy} importing={importing} demo={demo} />
+              <StudentsPanel crm={crm} api={api} mutate={mutate} onOpen={setOpenStudent} onOpenSession={setOpenSession} onNew={() => setOpenStudent("new")} onImport={importLegacy} importing={importing} demo={demo} />
             ) : tab === "schedule" ? (
               <SchedulePanel crm={crm} api={api} demo={demo} mutate={mutate} onOpenSession={setOpenSession} onOpenStudent={setOpenStudent} />
             ) : tab === "finance" ? (
