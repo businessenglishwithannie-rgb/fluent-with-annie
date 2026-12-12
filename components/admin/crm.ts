@@ -44,6 +44,7 @@ export type Session = {
   createdAt: string;
   updatedAt: string;
   meetLog?: string;
+  meetMinutes?: number | string;
 };
 
 export type Payment = {
@@ -58,7 +59,7 @@ export type Payment = {
   createdAt: string;
 };
 
-export type Digest = { on: boolean; hour: number; email: string; studentReminders?: boolean; reminderMinutes?: number; calendarSync?: boolean; lastCalendarSync?: string; lastMeetSync?: string };
+export type Digest = { on: boolean; hour: number; email: string; studentReminders?: boolean; reminderMinutes?: number; calendarSync?: boolean; lastCalendarSync?: string; lastMeetSync?: string; meetSyncSummary?: string };
 export type Crm = { students: Student[]; sessions: Session[]; payments: Payment[]; digest?: Digest };
 
 export const STUDENT_STATUSES = ["ACTIVE", "PENDING", "PAUSED", "COMPLETED", "DROPPED"] as const;
