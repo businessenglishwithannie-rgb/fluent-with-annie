@@ -2414,14 +2414,29 @@ function meetAttendance_(body) {
       const matches = byCode[code] || [];
       const confId = String(c.id || '').slice(0, 120);
       if (!confId || seen[confId]) { out.skipped++; return; }
-      if (matches.length !== 1) { out.review++; return; }
-      const st = matches[0];
+      if (matches.length > 1) { out.review++; return; }
       const cStart = new Date(c.start), cEnd = new Date(c.end);
       const lo = cStart.getTime(), hi = cEnd.getTime();
       if (!c.start || !c.end || !Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) { out.review++; return; }
 
       const people = Array.isArray(c.participants) ? c.participants : [];
       const teachers = people.filter(function (p) { return p.teacher === true; });
+      // Với link Meet mới: chỉ tự nhận diện nếu đúng một học viên đang học có lịch
+      // chính thức giao với cuộc họp và tên hiển thị khớp duy nhất. Không tự tạo buổi ngoài lịch từ link lạ.
+      let st = matches[0];
+      if (!st) {
+        const eligible = students.filter(function (student) {
+          if (student.status !== 'ACTIVE' || !meetNameKey_(student.name)) return false;
+          if (people.filter(function (p) { return p.teacher !== true && meetNameKey_(p.name) === meetNameKey_(student.name); }).length !== 1) return false;
+          return t.rows.some(function (r) {
+            if (r.studentId !== student.studentId || !(r.start instanceof Date) || (r.eventType && r.eventType !== 'lesson') || r.status !== 'SCHEDULED') return false;
+            const a = r.start.getTime(), b = a + (Number(r.duration) || 60) * 60000;
+            return a < hi && b > lo;
+          });
+        });
+        if (eligible.length !== 1) { out.review++; return; }
+        st = eligible[0];
+      }
       const peers = people.filter(function (p) { return p.teacher !== true && meetNameKey_(p.name) === meetNameKey_(st.name); });
       const teacherRanges = meetIntervals_(teachers, lo, hi);
       // Nếu nhiều người có cùng tên thì không tự nhận diện.
@@ -2437,7 +2452,10 @@ function meetAttendance_(body) {
       const candidates = t.rows
         .filter(function (r) { return r.studentId === st.studentId && r.start instanceof Date && (!r.eventType || r.eventType === 'lesson'); })
         .map(function (r) { return { r: r, gap: Math.abs(r.start.getTime() - lo) }; })
-        .filter(function (x) { return x.gap <= 90 * 60000; })
+        .filter(function (x) {
+          const a = x.r.start.getTime(), b = a + (Number(x.r.duration) || 60) * 60000;
+          return x.gap <= 90 * 60000 && a < hi && b > lo;
+        })
         .sort(function (a, b) { return a.gap - b.gap; });
       const cand = candidates[0];
       if (candidates.length > 1 && candidates[1].gap - cand.gap < 15 * 60000) { out.review++; return; }
@@ -2452,7 +2470,7 @@ function meetAttendance_(body) {
           out.marked++;
           try { colorCalendarEvent_(cand.r); } catch (err) { logError_('meetCalendarColor', err); }
         } else { out.noted++; out.review++; }
-      } else if (happened && st.status === 'ACTIVE') {
+      } else if (happened && matches.length === 1 && st.status === 'ACTIVE') {
         // Không tự thêm nếu đã có buổi cùng ngày, hoặc có lịch khác trùng giờ.
         const conflict = t.rows.some(function (r) {
           if (!(r.start instanceof Date) || r.status === 'CANCELLED') return false;
