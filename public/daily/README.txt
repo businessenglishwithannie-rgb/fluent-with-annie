@@ -1,0 +1,1 @@
+Annie Daily: static PWA, 32 original vocabulary cards, 4 curated BBC YouTube links, original companion exercises, local progress and backup. No paid API. YouTube playback requires internet; no YouTube media is cached. No central login/sync in v1.
