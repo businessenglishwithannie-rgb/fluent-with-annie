@@ -185,3 +185,36 @@ npm run build      # xuất ra thư mục out/
 ```
 
 Nội dung chữ nằm ở `lib/content.ts`. Mỗi lần đẩy lên nhánh `main`, GitHub Actions tự build và đăng lên GitHub Pages.
+
+
+## Điểm danh Meet v2 — tài khoản giáo viên hungthai0408@gmail.com
+
+Bản nâng cấp gồm 2 dự án Apps Script và giao diện admin. GitHub Pages chỉ triển khai giao diện, không tự cập nhật Apps Script.
+
+### Cài đặt lần đầu
+1. Sao lưu mã và kiểm tra deployment/trigger hiện tại của cả hai dự án. Tạm dừng trigger `syncMeet` trong lúc cập nhật.
+2. Cập nhật `backend/Code.gs` vào dự án CRM chính, lưu và **Deploy > Manage deployments > Edit > New version** trên deployment đang dùng (giữ nguyên URL và quyền truy cập hiện tại). Không tạo lại spreadsheet hoặc chạy setup nếu đã có dữ liệu.
+3. Đăng nhập đúng tài khoản giáo viên, mở dự án Apps Script Meet hiện tại, cập nhật `backend/meet-sync/Code.gs`. Giữ nguyên `MEET_SYNC_SECRET` ở Script properties (phải giống CRM); không đưa secret vào GitHub.
+4. Kiểm tra URL `WEB_API` vẫn trỏ đến deployment CRM đang dùng. Bật Google Meet REST API trong Cloud project hiện tại nếu chưa bật.
+5. Sau một cuộc họp thử đã kết thúc, chạy `listRecentMeetUsersForSetup` từ Apps Script của giáo viên. Xác định đúng dòng tài khoản giáo viên trong nhật ký rồi lưu giá trị `users/...` vào Script properties với tên `MEET_TEACHER_USER`. Không gửi nhật ký này ra ngoài. Không xóa thuộc tính `SENT` đang có.
+6. Chạy `syncMeet` thủ công, cấp quyền nếu được hỏi. Kiểm tra Execution log và CRM. Khi kết quả đúng, chạy `installTrigger` đúng một lần để tự đồng bộ mỗi 15 phút. Nếu có lỗi, kiểm tra Apps Script Executions; giao diện sẽ cảnh báo khi quá 45 phút chưa nhận dữ liệu.
+7. Sau khi kiểm thử backend, mới merge/triển khai giao diện GitHub Pages. Nút **Làm mới điểm danh** chỉ đọc dữ liệu CRM mới nhất; để chạy quét Meet ngay, chạy `syncMeet` ở dự án Meet của giáo viên.
+
+### Quy tắc
+- Chỉ xử lý cuộc họp đã kết thúc ít nhất 2 phút; tìm trong 36 giờ gần nhất.
+- Nhận diện giáo viên bằng ID Google Meet đã cấu hình, học viên bằng tên hiển thị khớp duy nhất (không phân biệt dấu/hoa thường) và phòng riêng hoặc lịch chính thức đang giao với thời gian cuộc họp.
+- Tính hợp các phiên kết nối từng người và phần thời gian giao nhau; không cộng trùng khi nhiều thiết bị hoặc mất mạng.
+- Giữ ngưỡng có mặt hiện tại: tối thiểu 10 phút học cùng giáo viên. Một buổi có mặt vẫn được tính vào tiến độ khóa; nếu cần ngưỡng cao hơn, đổi sau khi thống nhất.
+- Phòng riêng đã biết có thể tạo buổi ngoài lịch nếu học viên đang học, không có buổi khác cùng ngày của học viên hoặc lịch trùng. Link mới chỉ điểm danh lịch có sẵn; không tự tạo buổi ngoài lịch.
+- Không ghi đè điểm danh thủ công, không tự đánh vắng, không tự điểm danh test/học thử. Khi tên Meet không khớp, giữ buổi chưa điểm danh để kiểm tra.
+- Không gửi email tự động bổ sung khi ghi nhận điểm danh; buổi có sẵn trên Calendar đổi màu nếu có ID sự kiện.
+
+### Kiểm thử trước khi sử dụng
+- Buổi có lịch, đúng giáo viên và học viên, học cùng nhau trên 10 phút: Có mặt, có số phút Meet, không sinh thêm buổi.
+- Học viên mất mạng/vào lại: chỉ cộng các phút cùng kết nối, không tính khoảng mất mạng.
+- Giáo viên vào một mình / người khác vào / thời lượng dưới 10 phút: giữ chưa điểm danh.
+- Chạy đồng bộ lần hai: không sinh buổi mới hoặc trừ buổi lần hai.
+- Buổi học ngoài lịch trong phòng riêng: tạo đúng một buổi khi không trùng lịch.
+- Link Meet mới không có lịch: không tự tạo buổi.
+- Buổi đã được điểm danh thủ công hoặc đã hủy: không ghi đè.
+- Không có cuộc họp mới: vẫn cập nhật lần nhận dữ liệu gần nhất.
