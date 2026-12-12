@@ -188,6 +188,23 @@ function Console({ token, demo, onLogout }: { token: string | null; demo: boolea
     load();
   }, [load]);
 
+  // Chỉ làm mới khi đang xem lịch, không có hộp thoại chỉnh sửa.
+  useEffect(() => {
+    if (demo || tab !== "schedule" || openSession || openCalendarEvent || openStudent || openId || convertId) return;
+    let active = true;
+    let pending = false;
+    const timer = window.setInterval(async () => {
+      if (pending || document.visibilityState !== "visible") return;
+      pending = true;
+      try {
+        const c = await api<Crm>("adminCrm");
+        if (active) setCrm({ students: c.students, sessions: c.sessions, payments: c.payments, digest: c.digest });
+      } catch { /* nút làm mới thủ công vẫn báo lỗi chi tiết */ }
+      finally { pending = false; }
+    }, 60000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [api, demo, tab, openSession, openCalendarEvent, openStudent, openId, convertId]);
+
   const replaceLead = (l: Lead) => setLeads((cur) => cur.map((x) => (x.leadId === l.leadId ? l : x)));
   const open = leads.find((l) => l.leadId === openId) || null;
   const newCount = leads.filter((l) => l.status === "NEW").length;

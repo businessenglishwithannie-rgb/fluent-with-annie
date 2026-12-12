@@ -1247,6 +1247,23 @@ export function SchedulePanel({ crm, api, demo, mutate, onOpenSession, onOpenStu
   const conflicts = findScheduleConflicts(active);
   const conflictSessionIds = new Set(conflicts.flatMap(([a, b]) => [a.sessionId, b.sessionId]));
   const marked = active.filter((s) => s.status !== "SCHEDULED");
+  const [meetBusy, setMeetBusy] = useState(false);
+  const [meetMessage, setMeetMessage] = useState("");
+  const meetLast = crm.digest?.lastMeetSync;
+  const meetAge = meetLast ? Date.now() - Date.parse(meetLast + "+07:00") : Infinity;
+  const meetFresh = Number.isFinite(meetAge) && meetAge >= 0 && meetAge < 45 * 60000;
+  let meetSummary: { marked?: number; created?: number; review?: number } = {};
+  try { meetSummary = JSON.parse(crm.digest?.meetSyncSummary || "{}") || {}; } catch { /* dữ liệu phiên bản cũ */ }
+  async function refreshMeet() {
+    setMeetBusy(true);
+    setMeetMessage("");
+    try {
+      const r = await api<Crm>("adminCrm");
+      mutate(() => r);
+      setMeetMessage("Đã tải dữ liệu điểm danh mới nhất từ CRM.");
+    } catch (e) { setMeetMessage(errText(e)); }
+    finally { setMeetBusy(false); }
+  }
 
   return (
     <div className="space-y-5">
@@ -1269,6 +1286,16 @@ export function SchedulePanel({ crm, api, demo, mutate, onOpenSession, onOpenStu
         Tuần này: <b className="text-ink">{active.length} buổi</b>, đã điểm danh {marked.length}, tổng {active.reduce((n, s) => n + (Number(s.duration) || 60), 0) / 60} giờ dạy.
       </p>
 
+      <section className="glass-strong rounded-[1.25rem] p-4" aria-label="Điểm danh Google Meet">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-bold">Điểm danh Google Meet</h3>
+          <button type="button" onClick={refreshMeet} disabled={demo || meetBusy} className="btn btn-ghost min-h-10 px-4 text-sm">{meetBusy ? "Đang tải…" : "Làm mới điểm danh"}</button>
+        </div>
+        <p className="mt-1 text-sm text-ink-soft">Tài khoản giáo viên: hungthai0408@gmail.com · Tự quét sau khi kết thúc cuộc họp, mỗi 15 phút.</p>
+        <p className={`mt-1 text-sm font-semibold ${meetFresh ? "text-emerald-800" : "text-amber-800"}`}>{meetLast ? `Lần nhận dữ liệu: ${sessionLabel(meetLast)}${meetFresh ? "" : " · Cần kiểm tra đồng bộ"}` : "Chưa có dữ liệu đồng bộ Meet."}</p>
+        {crm.digest?.meetSyncSummary && <p className="mt-1 text-xs text-ink-soft">Đợt có cuộc họp gần nhất: {meetSummary.marked || 0} điểm danh, {meetSummary.created || 0} buổi bổ sung, {meetSummary.review || 0} cần kiểm tra.</p>}
+        {meetMessage && <p role="status" className="mt-2 text-sm">{meetMessage}</p>}
+      </section>
       <div className="grid gap-3 lg:grid-cols-7">
         {days.map((d, i) => {
           const list = inWeek.filter((s) => s.start.startsWith(d));
@@ -1301,6 +1328,7 @@ export function SchedulePanel({ crm, api, demo, mutate, onOpenSession, onOpenStu
                       <span className="block text-[0.65rem] font-bold uppercase tracking-wide">{s.eventType === "trial" ? "Học thử" : s.eventType === "test" ? "Test đầu vào" : "Buổi học"}</span>
                       <span className="block font-semibold leading-snug [overflow-wrap:anywhere]">{s.studentName}</span>
                       {s.eventType && s.eventType !== "lesson" ? <span className="block text-xs opacity-80">{s.note || "Chưa có ghi chú"}</span> : <span className="block text-xs opacity-80">Buổi {nums[s.sessionId] || "–"}/{totals(s.studentId)}</span>}
+                      {s.meetLog && <span className="mt-1 block text-xs font-medium">{s.meetMinutes !== "" && s.meetMinutes !== undefined ? `Meet: ${s.meetMinutes} phút` : "Có dữ liệu Meet"}{s.status === "SCHEDULED" ? " · Kiểm tra" : ""}</span>}
                     </button>
                   ))
                 ) : (

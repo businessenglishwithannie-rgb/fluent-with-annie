@@ -995,6 +995,7 @@ const TABLES = {
       ['remindedAt', 'Đã gửi email nhắc'],
       ['meetLog', 'Dữ liệu Google Meet'],
       ['meetConference', 'Mã cuộc họp Meet'],
+      ['meetMinutes', 'Số phút học cùng giáo viên (Meet)'],
       ['eventType', 'Loại lịch'],
       ['leadId', 'Mã khách hàng tiềm năng'],
       ['note', 'Ghi chú lịch'],
@@ -1853,6 +1854,7 @@ function digestStatus_() {
     calendarSync: fns.indexOf('calendarSync') >= 0,
     lastCalendarSync: prop_('CAL_LAST_SYNC_AT') || '',
     lastMeetSync: prop_('MEET_LAST_SYNC_AT') || '',
+    meetSyncSummary: prop_('MEET_LAST_SYNC_SUMMARY') || '',
     reminderMinutes: REMINDER_MINUTES,
   };
 }
@@ -2347,82 +2349,149 @@ function matchStudent_(ev, students) {
 }
 
 /* ============================== ĐIỂM DANH TỰ ĐỘNG TỪ GOOGLE MEET ==============================
- * Một script nhỏ trên tài khoản sở hữu các phòng Meet (hungthai0408) đọc danh sách người tham gia
- * qua Google Meet REST API rồi gửi về đây kèm mã bí mật MEET_SYNC_SECRET (Script properties).
- * Quy tắc: phòng Meet riêng của học viên có từ 2 người trở lên, mỗi người ở lại ít nhất 10 phút
- * → buổi học gần giờ đó được ghi "Có mặt". Không ai vào thì không tự ghi vắng.
+ * Tài khoản giáo viên gửi các phiên kết nối riêng lẻ qua MEET_SYNC_SECRET.
+ * Chỉ điểm danh buổi học chính thức nếu nhận diện được phòng riêng duy nhất, giáo viên,
+ * học viên (tên khớp hồ sơ) và có ít nhất 10 phút kết nối cùng nhau.
+ * Dữ liệu không đủ: giữ nguyên trạng thái để kiểm tra thủ công.
  */
 const MEET_MIN_MINUTES = 10;
+
+function meetNameKey_(name) {
+  return String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+function meetIntervals_(people, lo, hi) {
+  const ranges = [];
+  people.forEach(function (p) {
+    (Array.isArray(p.intervals) ? p.intervals : []).forEach(function (x) {
+      const a = Math.max(lo, Date.parse(x.start));
+      const b = Math.min(hi, Date.parse(x.end));
+      if (Number.isFinite(a) && Number.isFinite(b) && b > a) ranges.push([a, b]);
+    });
+  });
+  ranges.sort(function (a, b) { return a[0] - b[0]; });
+  const merged = [];
+  ranges.forEach(function (r) {
+    const last = merged[merged.length - 1];
+    if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
+    else merged.push(r.slice());
+  });
+  return merged;
+}
+
+function meetOverlapMs_(a, b) {
+  let i = 0, j = 0, total = 0;
+  while (i < a.length && j < b.length) {
+    total += Math.max(0, Math.min(a[i][1], b[j][1]) - Math.max(a[i][0], b[j][0]));
+    if (a[i][1] <= b[j][1]) i++; else j++;
+  }
+  return total;
+}
 
 function meetAttendance_(body) {
   const secret = prop_('MEET_SYNC_SECRET');
   if (!secret || String(body.secret || '') !== secret) throw appError_('forbidden', 'Sai mã đồng bộ Meet.');
-  const confs = Array.isArray(body.conferences) ? body.conferences.slice(0, 200) : [];
-  const out = { marked: 0, created: 0, noted: 0, skipped: 0 };
-  if (!confs.length) return Object.assign({ ok: true }, out);
+  if (body.version !== 2) throw appError_('invalid', 'Cần cập nhật script Meet lên phiên bản 2.');
+  const confs = Array.isArray(body.conferences) ? body.conferences : [];
+  if (confs.length > 100) throw appError_('invalid', 'Tối đa 100 cuộc họp mỗi lần.');
+  const out = { marked: 0, created: 0, noted: 0, skipped: 0, review: 0 };
   return withLock_(function () {
     const students = tableRead_('students').rows;
     const byCode = {};
     students.forEach(function (st) {
       const m = String(st.meetLink || '').toLowerCase().match(/meet\.google\.com\/([a-z]{3}-[a-z]{4}-[a-z]{3})/);
-      if (m) byCode[m[1]] = st;
+      if (m) (byCode[m[1]] || (byCode[m[1]] = [])).push(st);
     });
     const t = tableRead_('sessions');
     const seen = {};
     t.rows.forEach(function (r) { if (r.meetConference) seen[r.meetConference] = true; });
     const fmt = function (d) { return Utilities.formatDate(d, CONFIG.TZ, 'HH:mm'); };
+    const day = function (d) { return Utilities.formatDate(d, CONFIG.TZ, 'yyyy-MM-dd'); };
 
     confs.forEach(function (c) {
       const code = String(c.code || '').toLowerCase();
-      const st = byCode[code];
+      const matches = byCode[code] || [];
       const confId = String(c.id || '').slice(0, 120);
-      if (!st || !confId || seen[confId] || !c.start) { out.skipped++; return; }
-      const cStart = new Date(c.start);
-      const cEnd = c.end ? new Date(c.end) : new Date();
-      if (isNaN(cStart)) { out.skipped++; return; }
-      const people = (Array.isArray(c.participants) ? c.participants : [])
-        .map(function (p) {
-          const a = new Date(p.start);
-          const b = p.end ? new Date(p.end) : cEnd;
-          return { name: clean_(p.name || 'Khách', 60), start: a, end: b, minutes: Math.round((b - a) / 60000) };
-        })
-        .filter(function (p) { return !isNaN(p.start) && p.minutes >= MEET_MIN_MINUTES; });
-      const happened = people.length >= 2;
-      const log = 'Meet ' + fmt(cStart) + '–' + fmt(cEnd) + ' · ' + (people.length ? people.map(function (p) { return p.name + ' ' + p.minutes + "'"; }).join(', ') : 'không ai ở lại quá ' + MEET_MIN_MINUTES + ' phút');
+      if (!confId || seen[confId]) { out.skipped++; return; }
+      if (matches.length > 1) { out.review++; return; }
+      const cStart = new Date(c.start), cEnd = new Date(c.end);
+      const lo = cStart.getTime(), hi = cEnd.getTime();
+      if (!c.start || !c.end || !Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) { out.review++; return; }
 
-      // Buổi học của học viên gần giờ cuộc họp nhất (trong khoảng 90 phút)
-      const cand = t.rows
-        .filter(function (r) { return r.studentId === st.studentId && r.start instanceof Date && !r.meetConference && r.status !== 'CANCELLED'; })
-        .map(function (r) { return { r: r, gap: Math.abs(r.start.getTime() - cStart.getTime()) }; })
-        .filter(function (x) { return x.gap <= 90 * 60000; })
-        .sort(function (a, b) { return a.gap - b.gap; })[0];
+      const people = Array.isArray(c.participants) ? c.participants : [];
+      const teachers = people.filter(function (p) { return p.teacher === true; });
+      // Với link Meet mới: chỉ tự nhận diện nếu đúng một học viên đang học có lịch
+      // chính thức giao với cuộc họp và tên hiển thị khớp duy nhất. Không tự tạo buổi ngoài lịch từ link lạ.
+      let st = matches[0];
+      if (!st) {
+        const eligible = students.filter(function (student) {
+          if (student.status !== 'ACTIVE' || !meetNameKey_(student.name)) return false;
+          if (people.filter(function (p) { return p.teacher !== true && meetNameKey_(p.name) === meetNameKey_(student.name); }).length !== 1) return false;
+          return t.rows.some(function (r) {
+            if (r.studentId !== student.studentId || !(r.start instanceof Date) || (r.eventType && r.eventType !== 'lesson') || r.status !== 'SCHEDULED') return false;
+            const a = r.start.getTime(), b = a + (Number(r.duration) || 60) * 60000;
+            return a < hi && b > lo;
+          });
+        });
+        if (eligible.length !== 1) { out.review++; return; }
+        st = eligible[0];
+      }
+      const peers = people.filter(function (p) { return p.teacher !== true && meetNameKey_(p.name) === meetNameKey_(st.name); });
+      const teacherRanges = meetIntervals_(teachers, lo, hi);
+      // Nếu nhiều người có cùng tên thì không tự nhận diện.
+      const peerRanges = peers.length === 1 ? meetIntervals_(peers, lo, hi) : [];
+      const ms = meetOverlapMs_(teacherRanges, peerRanges);
+      const minutes = Math.floor(ms / 60000);
+      const happened = !!teacherRanges.length && peers.length === 1 && ms >= MEET_MIN_MINUTES * 60000;
+      const reason = !teacherRanges.length ? 'chưa xác định giáo viên' : peers.length !== 1 ? 'tên học viên chưa khớp duy nhất' : !happened ? 'chưa đủ thời lượng' : '';
+      const log = 'Meet ' + fmt(cStart) + '–' + fmt(cEnd) + ' · học cùng giáo viên ' + minutes + ' phút' + (reason ? ' · Cần kiểm tra: ' + reason : '');
+
+      // Không dùng lịch test/học thử để trừ buổi của khóa học.
+      // Xét cả buổi đã điểm danh để tránh tạo trùng khi cuộc họp bị tách.
+      const candidates = t.rows
+        .filter(function (r) { return r.studentId === st.studentId && r.start instanceof Date && (!r.eventType || r.eventType === 'lesson'); })
+        .map(function (r) { return { r: r, gap: Math.abs(r.start.getTime() - lo) }; })
+        .filter(function (x) {
+          const a = x.r.start.getTime(), b = a + (Number(x.r.duration) || 60) * 60000;
+          return x.gap <= 90 * 60000 && a < hi && b > lo;
+        })
+        .sort(function (a, b) { return a.gap - b.gap; });
+      const cand = candidates[0];
+      if (candidates.length > 1 && candidates[1].gap - cand.gap < 15 * 60000) { out.review++; return; }
       const now = new Date();
       if (cand) {
-        const changes = { meetLog: log, meetConference: confId, updatedAt: now };
-        if (happened && cand.r.status === 'SCHEDULED') changes.status = 'PRESENT';
+        if (cand.r.meetConference || cand.r.status !== 'SCHEDULED') { out.skipped++; return; }
+        const changes = { meetLog: log, meetMinutes: minutes, updatedAt: now };
+        if (happened) { changes.status = 'PRESENT'; changes.meetConference = confId; }
         tableUpdate_('sessions', t, cand.r, changes);
-        if (changes.status) { colorCalendarEvent_(cand.r); out.marked++; } else out.noted++;
-      } else if (happened) {
-        tableAppend_('sessions', t, {
-          sessionId: nextSeq_('SESSION_SEQ', 'B-', 6),
-          studentId: st.studentId,
-          studentName: st.name,
-          start: cStart,
-          duration: Math.max(15, Math.min(240, Math.round((cEnd - cStart) / 60000))),
-          status: 'PRESENT',
-          makeup: 'Có',
-          meetLog: log + ' · tự thêm vì không có buổi trong lịch',
-          meetConference: confId,
-          createdAt: now,
-          updatedAt: now,
+        if (happened) {
+          seen[confId] = true;
+          out.marked++;
+          try { colorCalendarEvent_(cand.r); } catch (err) { logError_('meetCalendarColor', err); }
+        } else { out.noted++; out.review++; }
+      } else if (happened && matches.length === 1 && st.status === 'ACTIVE') {
+        // Không tự thêm nếu đã có buổi cùng ngày, hoặc có lịch khác trùng giờ.
+        const conflict = t.rows.some(function (r) {
+          if (!(r.start instanceof Date) || r.status === 'CANCELLED') return false;
+          const a = r.start.getTime(), b = a + (Number(r.duration) || 60) * 60000;
+          return (r.studentId === st.studentId && day(r.start) === day(cStart)) || (a < hi && b > lo);
         });
+        if (conflict) { out.review++; return; }
+        tableAppend_('sessions', t, {
+          sessionId: nextSeq_('SESSION_SEQ', 'B-', 6), studentId: st.studentId, studentName: st.name,
+          start: cStart, duration: Math.max(15, Math.min(240, minutes)), status: 'PRESENT', eventType: 'lesson',
+          makeup: 'Có', meetMinutes: minutes, meetLog: log + ' · tự thêm vì không có buổi trong lịch',
+          meetConference: confId, createdAt: now, updatedAt: now,
+        });
+        seen[confId] = true;
         out.created++;
-      } else {
-        out.skipped++;
-      }
-      seen[confId] = true;
+      } else { out.review++; }
     });
-    PropertiesService.getScriptProperties().setProperty('MEET_LAST_SYNC_AT', Utilities.formatDate(new Date(), CONFIG.TZ, "yyyy-MM-dd'T'HH:mm:ss"));
+    const props = PropertiesService.getScriptProperties();
+    props.setProperty('MEET_LAST_SYNC_AT', Utilities.formatDate(new Date(), CONFIG.TZ, "yyyy-MM-dd'T'HH:mm:ss"));
+    // Heartbeat cả khi không có cuộc họp mới; không xóa báo cáo gần nhất có dữ liệu.
+    if (confs.length) props.setProperty('MEET_LAST_SYNC_SUMMARY', JSON.stringify(out));
     return Object.assign({ ok: true }, out);
   });
 }
